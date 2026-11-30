@@ -40,6 +40,7 @@ android {
             .trim()
             .toIntOrNull() ?: 1
     val appVersionName: String = providers.gradleProperty("appVersion").orElse("0.0.1").get()
+    val appVersionCode: Int? = providers.gradleProperty("appVersionCode").orNull?.trim()?.toIntOrNull()
     val officialSigningCertSha256 =
         providers
             .gradleProperty("officialSigningCertSha256")
@@ -67,7 +68,7 @@ android {
                     timeZone = TimeZone.getTimeZone("GMT+8")
                 }.format(Date())
 
-        versionCode = gitCommitCount
+        versionCode = appVersionCode ?: gitCommitCount
         versionName = appVersionName
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
