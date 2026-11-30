@@ -209,18 +209,6 @@ jobs:
         id: prepare_assets
         run: |
           mkdir -p "${ASSET_DIR}"
-          IFS=':' read -r -a files <<< "${{ steps.sign_apks.outputs.signedFiles }}"
-          for file in "${files[@]}"; do
-            [ -n "${file}" ] || continue
-            base="$(basename "${file}")"
-            abi="universal"
-            for candidate in arm64-v8a armeabi-v7a x86_64 x86; do
-              if [[ "${base}" == *"${candidate}"* ]]; then abi="${candidate}"; break; fi
-            done
-            cp "${file}" "${ASSET_DIR}/app-${abi}-release-signed.apk"
-          done
-          cd "${ASSET_DIR}"
-          sha256sum -- *.apk > SHA256SUMS
           VERSION="$(grep '^appVersion=' gradle.properties 2>/dev/null | head -n 1 | cut -d'=' -f 2 | tr -d '[:space:]')"
           if [ -z "${VERSION}" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG_NAME="${{ github.ref_name }}"
@@ -242,7 +230,20 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag_name=v${VERSION}-${DATE}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "✅ 解析到的版本号为: ${VERSION}"
-          APK="app-universal-release-signed.apk"
+          IFS=':' read -r -a files <<< "${{ steps.sign_apks.outputs.signedFiles }}"
+          for file in "${files[@]}"; do
+            [ -n "${file}" ] || continue
+            base="$(basename "${file}")"
+            abi="universal"
+            for candidate in arm64-v8a armeabi-v7a x86_64 x86; do
+              if [[ "${base}" == *"${candidate}"* ]]; then abi="${candidate}"; break; fi
+            done
+            cp "${file}" "${ASSET_DIR}/Sesame-AG-${VERSION}-${abi}.apk"
+          done
+          cd "${ASSET_DIR}"
+          sha256sum -- *.apk > SHA256SUMS
+          ls -1
+          APK="Sesame-AG-${VERSION}-universal.apk"
           [ -f "${APK}" ] || APK="$(ls *.apk 2>/dev/null | head -n 1)"
           AAPT2="$(ls ${ANDROID_SDK_ROOT}/build-tools/*/aapt2 2>/dev/null | head -n 1)"
           if [ -z "${AAPT2}" ]; then AAPT2="$(find / -name aapt2 -type f 2>/dev/null | head -n 1)"; fi
