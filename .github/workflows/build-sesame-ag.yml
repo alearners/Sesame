@@ -242,7 +242,8 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag_name=v${VERSION}-${DATE}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "✅ 解析到的版本号为: ${VERSION}"
-          APK="${ASSET_DIR}/app-universal-release-signed.apk"
+          APK="app-universal-release-signed.apk"
+          [ -f "${APK}" ] || APK="$(ls *.apk 2>/dev/null | head -n 1)"
           AAPT2="$(ls ${ANDROID_SDK_ROOT}/build-tools/*/aapt2 2>/dev/null | head -n 1)"
           if [ -z "${AAPT2}" ]; then AAPT2="$(find / -name aapt2 -type f 2>/dev/null | head -n 1)"; fi
           if [ -n "${AAPT2}" ] && [ -f "${APK}" ]; then
