@@ -51,7 +51,7 @@ android {
     }
     defaultConfig {
         vectorDrawables.useSupportLibrary = true
-        applicationId = "io.github.aoguai.sesameag"
+        applicationId = "com.alearners.sesame"
         minSdk = 29
         targetSdk = 36
 
@@ -97,8 +97,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    /*
+     * 发布签名：官方构建用自己的密钥库，由 CI 从 Secrets 还原成临时文件，
+     * 通过 SESAME_KEYSTORE_PATH 等环境变量注入，不提交进仓库。
+     * 环境变量缺失时回落到 debug 签名，便于本地跑通但不影响 CI 产物。
+     */
+    val releaseKeystorePath: String? = System.getenv("SESAME_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+
     signingConfigs {
         getByName("debug") {
+        }
+        create("release") {
+            if (releaseKeystorePath != null) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("SESAME_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SESAME_KEY_ALIAS")
+                keyPassword = System.getenv("SESAME_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
         }
     }
 
@@ -116,8 +134,21 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystorePath != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
+    }
+
+    /*
+     * release 不走 lintVital（容器内 JDK 17.0.1 的 cgroup 探测会抛 NPE），
+     * 只保留编译 + R8 + 资源裁剪。
+     */
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     val cmakeFile = file("src/main/cpp/CMakeLists.txt")

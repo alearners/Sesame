@@ -1,0 +1,126 @@
+name: Release APK (own signing)
+run-name: Release APK - ${{ github.ref_name }}-${{ github.run_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_label:
+        description: "附在产物名里的版本标签（可留空，默认用提交短哈希）"
+        required: false
+        default: ""
+
+env:
+  CI: "true"
+  JAVA_DISTRIBUTION: "temurin"
+  JAVA_VERSION: "17"
+  ANDROID_API_LEVEL: "37"
+  ANDROID_PLATFORM: "android-37.0"
+  ANDROID_BUILD_TOOLS: "37.0.0"
+  RELEASE_DIR: app/build/outputs/apk/release
+
+concurrency:
+  group: release-own-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+          architecture: x64
+
+      - name: Pin Gradle Java Home
+        run: echo "ORG_GRADLE_JAVA_HOME=${JAVA_HOME}" >> "$GITHUB_ENV"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+          yes | sdkmanager --licenses >/dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Restore Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SESAME_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEYSTORE_BASE64}" ]]; then
+            echo "缺少 SESAME_KEYSTORE_BASE64" >&2
+            exit 1
+          fi
+          ks_path="${RUNNER_TEMP}/sesame-release.jks"
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${ks_path}"
+          echo "SESAME_KEYSTORE_PATH=${ks_path}" >> "$GITHUB_ENV"
+
+      - name: Build Release APKs (R8 + resource shrinking)
+        env:
+          SESAME_KEYSTORE_PASSWORD: ${{ secrets.SESAME_KEYSTORE_PASSWORD }}
+          SESAME_KEY_ALIAS: ${{ secrets.SESAME_KEY_ALIAS }}
+          SESAME_KEY_PASSWORD: ${{ secrets.SESAME_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Verify Signature And Package Name
+        env:
+          EXPECTED_SHA256: ${{ vars.SESAME_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apksigner_path="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          aapt_path="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt2"
+          mapfile -t apks < <(find "${RELEASE_DIR}" -maxdepth 1 -type f -name "*.apk" | sort)
+          [[ ${#apks[@]} -gt 0 ]] || { echo "没有产出 APK" >&2; exit 1; }
+          for apk in "${apks[@]}"; do
+            "${apksigner_path}" verify --verbose "${apk}" >/dev/null
+            digest="$("${apksigner_path}" verify --print-certs "${apk}" |
+              awk -F': ' '/certificate SHA-256 digest:/ { gsub(/:/,"",$NF); print toupper($NF) }')"
+            echo "$(basename "${apk}") 签名指纹: ${digest}"
+            if [[ -n "${EXPECTED_SHA256}" && "${digest}" != "${EXPECTED_SHA256}" ]]; then
+              echo "签名指纹与 SESAME_CERT_SHA256 不一致" >&2
+              exit 1
+            fi
+            echo "包名: $("${aapt_path}" dump badging "${apk}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          done
+
+      - name: Collect APKs
+        id: collect
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/out"
+          rm -rf "${out}" && mkdir -p "${out}"
+          label="${{ inputs.version_label }}"
+          [[ -n "${label}" ]] || label="$(git rev-parse --short HEAD)"
+          for apk in $(find "${RELEASE_DIR}" -maxdepth 1 -type f -name "*.apk" | sort); do
+            base="$(basename "${apk}")"
+            cp "${apk}" "${out}/${base%.apk}-${label}.apk"
+          done
+          (cd "${out}" && sha256sum -- *.apk > SHA256SUMS)
+          echo "out=${out}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sesame-dev-own-signed-${{ github.run_number }}
+          path: ${{ steps.collect.outputs.out }}
+          if-no-files-found: error
