@@ -142,6 +142,7 @@ jobs:
       tag_name: ${{ steps.prepare_assets.outputs.tag_name }}
       dev_commit: ${{ steps.upstream_info.outputs.dev_commit }}
       main_commit: ${{ steps.upstream_info.outputs.main_commit }}
+      build_no: ${{ steps.build_no.outputs.build_no }}
     steps:
       - name: 判断检出ref
         id: pick-ref
@@ -311,6 +312,7 @@ jobs:
           ## 📦 构建信息
           BODY_EOF
           echo "- 版本号：${{ steps.prepare_assets.outputs.version }}" >> release-body.md
+          echo "- 构建号（上游提交数）：${{ steps.build_no.outputs.build_no }}" >> release-body.md
           echo "- 构建时间：$(date '+%Y-%m-%d %H:%M:%S')" >> release-body.md
           echo "" >> release-body.md
           echo "## 📝 原仓库最新提交" >> release-body.md
@@ -334,7 +336,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.prepare_assets.outputs.tag_name }}
-          name: Sesame-AG ${{ steps.prepare_assets.outputs.version }}
+          name: Sesame-AG ${{ steps.prepare_assets.outputs.version }} ${{ steps.build_no.outputs.build_no }}
           make_latest: true
           generate_release_notes: false
           body_path: release-body.md
@@ -365,13 +367,13 @@ jobs:
         id: gen_email
         run: |
           if [ "${{ needs.build-and-release.result }}" == "success" ]; then
-            SUBJECT="✅ Sesame-AG 构建成功 (${{ needs.build-and-release.outputs.version }})"
+            SUBJECT="✅ Sesame-AG 构建成功 (${{ needs.build-and-release.outputs.version }} ${{ needs.build-and-release.outputs.build_no }})"
             {
               echo "🎉 Sesame-AG 新版本已成功构建并发布！"
               echo ""
               echo "🔗 下载地址：${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.build-and-release.outputs.tag_name }}"
               echo ""
-              echo "📦 版本信息：${{ needs.build-and-release.outputs.version }}"
+              echo "📦 版本信息：${{ needs.build-and-release.outputs.version }} / 构建号 ${{ needs.build-and-release.outputs.build_no }}"
               echo ""
               echo "📝 原仓库最新提交"
               echo "- dev: ${{ needs.build-and-release.outputs.dev_commit }}"
