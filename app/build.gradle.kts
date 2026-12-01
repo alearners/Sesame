@@ -40,6 +40,8 @@ android {
             .trim()
             .toIntOrNull() ?: 1
     val appVersionName: String = providers.gradleProperty("appVersion").orElse("0.0.1").get()
+    // versionCode：优先取 CI 传入的上游构建号（appVersionCode），本地构建回退到本仓 git 提交数
+    val appVersionCode: Int? = providers.gradleProperty("appVersionCode").orNull?.trim()?.toIntOrNull()
     val officialSigningCertSha256 =
         providers
             .gradleProperty("officialSigningCertSha256")
@@ -67,7 +69,7 @@ android {
                     timeZone = TimeZone.getTimeZone("GMT+8")
                 }.format(Date())
 
-        versionCode = gitCommitCount
+        versionCode = appVersionCode ?: gitCommitCount
         versionName = appVersionName
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
