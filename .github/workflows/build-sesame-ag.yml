@@ -185,7 +185,7 @@ jobs:
           cache-cleanup: on-success
       - name: 赋予 Gradle 执行权限
         run: chmod +x gradlew
-      - name: 解析上游构建号（versionCode）
+      - name: 切换到上游原始提交（构建上游原样代码）
         id: build_no
         run: |
           SRC_REF="refs/remotes/upstream-src/${UPSTREAM_BRANCH}"
@@ -196,18 +196,19 @@ jobs:
             echo "⚠️ 拉取上游失败，第 ${attempt} 次重试"; sleep 5
           done
           if [ "${ok}" != "1" ]; then
-            echo "❌ 无法获取上游仓库，未能确定上游构建号"
+            echo "❌ 无法获取上游仓库，无法确定上游原始提交"
             exit 1
           fi
-          BUILD_NO="$(git rev-list --count "${SRC_REF}" 2>/dev/null || true)"
+          SRC_SHA="$(git rev-parse "${SRC_REF}^{commit}")"
+          git checkout --quiet --force --detach "${SRC_SHA}"
+          # versionCode 由上游 build.gradle.kts 的 git 提交数决定，确保历史完整
+          BUILD_NO="$(git rev-list --count HEAD 2>/dev/null || true)"
           if ! [[ "${BUILD_NO}" =~ ^[0-9]+$ ]] || [ "${BUILD_NO}" -le 0 ]; then
-            echo "❌ 上游构建号解析失败：${BUILD_NO}"
+            echo "❌ 上游提交数解析失败：${BUILD_NO}"
             exit 1
           fi
-          sed -i '/^appVersionCode=/d' gradle.properties 2>/dev/null || true
-          printf 'appVersionCode=%s\n' "${BUILD_NO}" >> gradle.properties
           echo "build_no=${BUILD_NO}" >> "$GITHUB_OUTPUT"
-          echo "🔢 上游 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} 构建号（versionCode）= ${BUILD_NO}"
+          echo "🔢 构建对象 = 上游 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} ${SRC_SHA:0:12}，提交数（versionCode）= ${BUILD_NO}"
       - name: 执行 Release 构建
         run: ./gradlew --no-daemon --stacktrace assembleRelease
       - name: 准备待签名的 APK
