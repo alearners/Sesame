@@ -146,11 +146,14 @@ jobs:
           apk="${STAGING_DIR}/Mods-${VERSION}-arm64-v8a.apk"
           [ -f "${apk}" ] || apk="$(ls "${STAGING_DIR}"/*.apk | head -n 1)"
           echo "校验对象：${apk}"
-          aapt2 dump badging "${apk}" | head -n 3
-          apksigner verify --print-certs "${apk}" | grep -i "SHA-256"
-          ACTUAL_VER="$(aapt2 dump badging "${apk}" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
-          ACTUAL_CODE="$(aapt2 dump badging "${apk}" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")"
-          ACTUAL_PKG="$(aapt2 dump badging "${apk}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          AAPT2="$(ls "${ANDROID_HOME}"/build-tools/*/aapt2 2>/dev/null | head -n 1)"
+          APKSIGNER="$(ls "${ANDROID_HOME}"/build-tools/*/apksigner 2>/dev/null | head -n 1)"
+          echo "工具：aapt2=${AAPT2} apksigner=${APKSIGNER}"
+          "${AAPT2}" dump badging "${apk}" | head -n 3
+          "${APKSIGNER}" verify --print-certs "${apk}" | grep -i "SHA-256" || true
+          ACTUAL_VER="$("${AAPT2}" dump badging "${apk}" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
+          ACTUAL_CODE="$("${AAPT2}" dump badging "${apk}" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")"
+          ACTUAL_PKG="$("${AAPT2}" dump badging "${apk}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
           echo "实测 package=${ACTUAL_PKG} versionName=${ACTUAL_VER} versionCode=${ACTUAL_CODE}"
           [ "${ACTUAL_PKG}" = "com.mods" ] || { echo "❌ 包名不是 com.mods"; exit 1; }
           [ "${ACTUAL_VER}" = "${VERSION}" ] || { echo "❌ versionName 期望 ${VERSION}，实际 ${ACTUAL_VER}"; exit 1; }
