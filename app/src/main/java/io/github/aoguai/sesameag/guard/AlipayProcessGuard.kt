@@ -20,8 +20,11 @@ import kotlinx.coroutines.withContext
 object AlipayProcessGuard {
     private const val TAG = "AlipayProcessGuard"
 
-    /** 两次重启之间的最小间隔：放宽到 3 分钟，避开上游拉起确认窗口（30 秒）与前台拉起冷却（5 分钟） */
-    private const val MIN_RESTART_GAP_MS = 180_000L
+    /**
+     * 两次重启之间的最小间隔不在此单独判定：失活重启由 [POST_RESTART_GRACE_MS] 观察期拦截，
+     * 定时重启要求距上次重启不小于配置周期（最短 15 分钟），两者都严格大于 3 分钟，
+     * 因此原先的 3 分钟节流分支永远不可达，已移除；重启节奏统一由调用方判定。
+     */
     private const val PROBE_TIMEOUT_MS = 1_200L
 
     /** 单轮失活判定内的探测次数：任意一次回包即视为存活，避免后台放行抖动误判 */
@@ -171,11 +174,6 @@ object AlipayProcessGuard {
         forceStop: Boolean = true,
     ): Boolean = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val last = lastRestartAt(context)
-        if (now - last < MIN_RESTART_GAP_MS) {
-            Log.keepalive(TAG, "重启请求已节流跳过：距上次重启 ${(now - last) / 1000} 秒（原因：$reason）")
-            return@withContext false
-        }
 
         Log.keepalive(TAG, "检测到进程异常，开始重启：$reason")
         if (forceStop) {
