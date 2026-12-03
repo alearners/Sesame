@@ -508,6 +508,9 @@ class MainActivity : ComponentActivity() {
         val activeUserId = DataStore.get("activedUser", io.github.aoguai.sesameag.entity.UserEntity::class.java)?.userId
         val detail = "task=${task.name} account=${ModuleDiagnostics.account(activeUserId)}"
         ModuleDiagnostics.event("manual_task", "requested", detail)
+        if (task == CustomTask.GUARD) {
+            return runGuardCheckNow(detail)
+        }
         if (!AccountSlotRegistry.isExecutableUser(activeUserId)) {
             ModuleDiagnostics.event("manual_task", "rejected", "$detail reason=account_not_executable")
             ToastUtil.showToast(this, "当前账号不在可执行槽位，无法运行手动任务")
@@ -540,6 +543,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 进程守护手动触发：在模块进程内直接跑一次失活检查，不经过目标应用广播。 */
+    private fun runGuardCheckNow(detail: String): LogSource? {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { io.github.aoguai.sesameag.guard.AlipayGuardScheduler.runCheck(applicationContext) }
+                .onSuccess { ModuleDiagnostics.event("manual_task", "sent", "$detail guard_check=done") }
+                .onFailure {
+                    io.github.aoguai.sesameag.util.Log.printStackTrace("MainActivity", "执行进程守护检查失败", it)
+                    ModuleDiagnostics.event("manual_task", "failed", "$detail error=${it.javaClass.simpleName}")
+                }
+        }
+        ToastUtil.showToast(this, "已触发一次进程守护检查")
+        val logFile = Files.getLogFile(LogChannel.GUARD)
+        return if (logFile.exists()) LogSource.FilePath(logFile.absolutePath) else null
+    }
+
     private fun setupShizuku() {
         Shizuku.addRequestPermissionResultListener(shizukuListener)
         if (!Shizuku.pingBinder()) return
@@ -569,6 +587,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.onForegroundStarted()
         refreshEnvironment()
+        // 进程守护：把界面上的守护开关与节奏同步为生效值并重排调度
+        runCatching { io.github.aoguai.sesameag.guard.AlipayGuardScheduler.applySettings(this) }
+            .onFailure { io.github.aoguai.sesameag.util.Log.printStackTrace("MainActivity", "同步进程守护配置失败", it) }
         if (
             pendingPermissionRequest == PermissionRequirement.LSPOSED_TARGET_SCOPE &&
             LsposedServiceManager.hasTargetScope(General.PACKAGE_NAME)

@@ -50,7 +50,7 @@
 
         <!-- for-hide-icon -->
         <activity-alias
-            android:name=".ui.MainActivityAlias"
+            android:name="${applicationId}.ui.MainActivityAlias"
             android:enabled="true"
             android:exported="true"
             android:targetActivity="io.github.aoguai.sesameag.ui.MainActivity">
@@ -90,6 +90,18 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 进程守护：失活检测与开机恢复 -->
+        <receiver
+            android:name="io.github.aoguai.sesameag.guard.AlipayGuardReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

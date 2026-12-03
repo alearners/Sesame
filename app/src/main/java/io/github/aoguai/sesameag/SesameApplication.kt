@@ -29,5 +29,8 @@ class SesameApplication : Application() {
         Log.init(this)
         io.github.aoguai.sesameag.util.ModuleDiagnostics.event("application", "created")
         ThemeManager.init(this)
+        // 进程守护：进程启动时按已持久化的生效值恢复失活检查调度
+        runCatching { io.github.aoguai.sesameag.guard.AlipayGuardScheduler.ensureScheduled(this) }
+            .onFailure { Log.printStackTrace("SesameApplication", "恢复进程守护调度失败", it) }
     }
 }
