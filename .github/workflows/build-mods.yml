@@ -1,7 +1,9 @@
 name: Mods 构建（dev-mods）
 
 # 只服务 dev-mods 线：本地化包名 com.mods、显示名 Mods、含进程守护。
-# 版本固定 0.0.1 / 1（必须显式传参，否则 versionCode 会退回 git 提交数）。
+# 版本号与上游完全一致：versionName 取上游 gradle.properties 的 appVersion，
+# versionCode 取上游 dev 提交数（与 build-sesame-ag.yml 的 BUILD_NO 同源），
+# 因此 Mods 0.2.8 / 4430 这类编号可直接和上游发布对齐。
 on:
   push:
     branches:
@@ -20,8 +22,8 @@ env:
   ANDROID_BUILD_TOOLS: "37.0.0"
   RELEASE_DIR: "app/build/outputs/apk/release"
   STAGING_DIR: "app/build/outputs/apk/mods"
-  APP_VERSION: "0.0.1"
-  APP_VERSION_CODE: "1"
+  UPSTREAM_REPO: "Sesame-AG/Sesame-AG"
+  UPSTREAM_BRANCH: "dev"
 
 jobs:
   build:
@@ -48,6 +50,24 @@ jobs:
         run: |
           sdkmanager --install "platforms;${ANDROID_PLATFORM}" "build-tools;${ANDROID_BUILD_TOOLS}" >/dev/null
 
+      # 版本号完全跟随上游：不能取本仓 HEAD 的提交数，
+      # 因为历史里含 "Merge upstream/* [skip ci]" 合并提交，会比上游多几十个。
+      - name: 解析上游版本号与提交数
+        id: upstream
+        run: |
+          git remote remove upstream 2>/dev/null || true
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags --quiet upstream "${UPSTREAM_BRANCH}"
+          SHA="$(git rev-parse "upstream/${UPSTREAM_BRANCH}")"
+          BUILD_NO="$(git rev-list --count "${SHA}")"
+          VERSION="$(git show "${SHA}:gradle.properties" 2>/dev/null | grep '^appVersion=' | head -n 1 | cut -d'=' -f 2 | tr -d '[:space:]')"
+          [ -n "${VERSION}" ] || VERSION="$(grep '^appVersion=' gradle.properties 2>/dev/null | head -n 1 | cut -d'=' -f 2 | tr -d '[:space:]')"
+          [ -n "${VERSION}" ] || VERSION="0.0.0"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_no=${BUILD_NO}" >> "$GITHUB_OUTPUT"
+          echo "构建对象 = 上游 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} ${SHA:0:10}，版本 ${VERSION}，构建号 ${BUILD_NO}"
+
       # 签名必须与装机包一致，否则只能卸载重装（数据全丢）。
       # secrets.DEBUG_KEYSTORE_BASE64 应为本地 ~/.android/debug.keystore 的 base64，
       # 其证书 SHA-256 固定为 5F:20:E1:D8:10:96:BF:10:15:7F:F1:36:71:7E:4D:EA:21:21:47:5A:37:DD:C0:63:75:1C:14:E7:0D:AD:E6:FF
@@ -67,29 +87,39 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleRelease \
-            -PappVersionCode=${APP_VERSION_CODE} \
-            -PappVersion=${APP_VERSION}
+            -PappVersionCode=${{ steps.upstream.outputs.build_no }} \
+            -PappVersion=${{ steps.upstream.outputs.version }}
 
       - name: 归集并改名
         run: |
+          VERSION="${{ steps.upstream.outputs.version }}"
           mkdir -p "${STAGING_DIR}"
           for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
             file="${RELEASE_DIR}/app-${abi}-release.apk"
             if [ -f "${file}" ]; then
-              cp "${file}" "${STAGING_DIR}/Mods-${APP_VERSION}-dev-${abi}.apk"
+              cp "${file}" "${STAGING_DIR}/Mods-${VERSION}-dev-${abi}.apk"
             fi
           done
           ls -lh "${STAGING_DIR}"
 
       - name: 校验包信息
         run: |
-          apk="${STAGING_DIR}/Mods-${APP_VERSION}-dev-arm64-v8a.apk"
+          VERSION="${{ steps.upstream.outputs.version }}"
+          EXPECT_CODE="${{ steps.upstream.outputs.build_no }}"
+          apk="${STAGING_DIR}/Mods-${VERSION}-dev-arm64-v8a.apk"
           aapt2 dump badging "${apk}" | head -n 3
           apksigner verify --print-certs "${apk}" | grep -i "SHA-256"
+          ACTUAL_VER="$(aapt2 dump badging "${apk}" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
+          ACTUAL_CODE="$(aapt2 dump badging "${apk}" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")"
+          ACTUAL_PKG="$(aapt2 dump badging "${apk}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          echo "实测 package=${ACTUAL_PKG} versionName=${ACTUAL_VER} versionCode=${ACTUAL_CODE}"
+          [ "${ACTUAL_PKG}" = "com.mods" ] || { echo "❌ 包名不是 com.mods"; exit 1; }
+          [ "${ACTUAL_VER}" = "${VERSION}" ] || { echo "❌ versionName 期望 ${VERSION}，实际 ${ACTUAL_VER}"; exit 1; }
+          [ "${ACTUAL_CODE}" = "${EXPECT_CODE}" ] || { echo "❌ versionCode 期望 ${EXPECT_CODE}，实际 ${ACTUAL_CODE}"; exit 1; }
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: Mods-${APP_VERSION}-dev
+          name: Mods-${{ steps.upstream.outputs.version }}-dev
           path: app/build/outputs/apk/mods/*.apk
           if-no-files-found: error
