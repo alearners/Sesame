@@ -31,7 +31,7 @@ object General {
      * H5页面的类名。
      */
     const val H5PAGE_NAME: String = "com.alipay.mobile.h5container.api.H5Page"
-    const val MODULE_PACKAGE_NAME: String = "io.github.aoguai.sesameag"
+    const val MODULE_PACKAGE_NAME: String = "com.mods"
     const val MODULE_PACKAGE_UI_ICON : String = "$MODULE_PACKAGE_NAME.ui.MainActivityAlias"
 
     const val PROJECT_HOMEPAGE_URL: String = "https://github.com/Sesame-AG/Sesame-AG"

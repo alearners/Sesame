@@ -40,6 +40,9 @@ android {
             .trim()
             .toIntOrNull() ?: 1
     val appVersionName: String = providers.gradleProperty("appVersion").orElse("0.0.1").get()
+    // 允许用 -PappVersionCode 覆盖（浅克隆时 git 提交数不可靠）
+    val appVersionCode: Int =
+        providers.gradleProperty("appVersionCode").orNull?.trim()?.toIntOrNull() ?: gitCommitCount
     val officialSigningCertSha256 =
         providers
             .gradleProperty("officialSigningCertSha256")
@@ -51,7 +54,7 @@ android {
     }
     defaultConfig {
         vectorDrawables.useSupportLibrary = true
-        applicationId = "io.github.aoguai.sesameag"
+        applicationId = "com.mods"
         minSdk = 29
         targetSdk = 36
 
@@ -67,7 +70,7 @@ android {
                     timeZone = TimeZone.getTimeZone("GMT+8")
                 }.format(Date())
 
-        versionCode = gitCommitCount
+        versionCode = appVersionCode
         versionName = appVersionName
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
