@@ -1,0 +1,95 @@
+name: Mods 构建（dev-mods）
+
+# 只服务 dev-mods 线：本地化包名 com.mods、显示名 Mods、含进程守护。
+# 版本固定 0.0.1 / 1（必须显式传参，否则 versionCode 会退回 git 提交数）。
+on:
+  push:
+    branches:
+      - dev-mods
+  workflow_dispatch:
+
+concurrency:
+  group: mods-build
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  JAVA_VERSION: "17"
+  ANDROID_API_LEVEL: "37"
+  ANDROID_PLATFORM: "android-37.0"
+  ANDROID_BUILD_TOOLS: "37.0.0"
+  RELEASE_DIR: "app/build/outputs/apk/release"
+  STAGING_DIR: "app/build/outputs/apk/mods"
+  APP_VERSION: "0.0.1"
+  APP_VERSION_CODE: "1"
+
+jobs:
+  build:
+    name: "🔧 构建 Mods 包"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: 检出 dev-mods
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 安装 JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 安装构建工具
+        run: |
+          sdkmanager --install "platforms;${ANDROID_PLATFORM}" "build-tools;${ANDROID_BUILD_TOOLS}" >/dev/null
+
+      # 签名必须与装机包一致，否则只能卸载重装（数据全丢）。
+      # secrets.DEBUG_KEYSTORE_BASE64 应为本地 ~/.android/debug.keystore 的 base64，
+      # 其证书 SHA-256 固定为 5F:20:E1:D8:10:96:BF:10:15:7F:F1:36:71:7E:4D:EA:21:21:47:5A:37:DD:C0:63:75:1C:14:E7:0D:AD:E6:FF
+      - name: 注入签名密钥
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64}" ]; then
+            mkdir -p "$HOME/.android"
+            echo "${KEYSTORE_BASE64}" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "已注入固定签名密钥"
+          else
+            echo "::warning::未配置 DEBUG_KEYSTORE_BASE64，本次产物签名与其他包不一致，装机需先卸载"
+          fi
+
+      - name: 构建 release
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease \
+            -PappVersionCode=${APP_VERSION_CODE} \
+            -PappVersion=${APP_VERSION}
+
+      - name: 归集并改名
+        run: |
+          mkdir -p "${STAGING_DIR}"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            file="${RELEASE_DIR}/app-${abi}-release.apk"
+            if [ -f "${file}" ]; then
+              cp "${file}" "${STAGING_DIR}/Mods-${APP_VERSION}-dev-${abi}.apk"
+            fi
+          done
+          ls -lh "${STAGING_DIR}"
+
+      - name: 校验包信息
+        run: |
+          apk="${STAGING_DIR}/Mods-${APP_VERSION}-dev-arm64-v8a.apk"
+          aapt2 dump badging "${apk}" | head -n 3
+          apksigner verify --print-certs "${apk}" | grep -i "SHA-256"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mods-${APP_VERSION}-dev
+          path: app/build/outputs/apk/mods/*.apk
+          if-no-files-found: error
