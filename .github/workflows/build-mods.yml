@@ -137,7 +137,7 @@ jobs:
           fi
           cd "${STAGING_DIR}"
           sha256sum -- *.apk > SHA256SUMS
-          ls -lh "${STAGING_DIR}"
+          ls -lh .
 
       - name: 校验包信息
         run: |
