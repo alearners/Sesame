@@ -387,7 +387,7 @@ class BaseModel : Model() {
         /**
          * 自定义 RPC（配置文件 + 定时执行）
          *
-         * - 配置文件路径：`Android/media/.../sesame-AG/rpcRequest.json`（与「RPC 调试」同一份 JSON）
+         * - 配置文件路径：模块主目录下的 `rpcRequest.json`（与「RPC 调试」同一份 JSON）
          * - 定时执行开关与每日次数在「RPC 调试」条目内设置
          * - 执行日志输出到“抓包日志(capture)”
          */

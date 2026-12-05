@@ -37,14 +37,12 @@ object AlipayProcessGuard {
     /** 重启成功后的一段观察期，期间即使探测失败也不再次重启 */
     private const val POST_RESTART_GRACE_MS = 8 * 60_000L
     private const val FORCE_STOP_SETTLE_MS = 700L
-    private const val PREFS_NAME = "sesame-ag-guard"
     private const val KEY_LAST_RESTART = "last_restart_at"
     private const val KEY_RESTART_COUNT = "restart_count"
     private const val KEY_LAST_READY = "last_ready_at"
     private const val KEY_FAIL_STREAK = "fail_streak"
 
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = GuardPrefs.open(context)
 
     @JvmStatic
     fun lastRestartAt(context: Context): Long = prefs(context).getLong(KEY_LAST_RESTART, 0L)

@@ -36,7 +36,6 @@ data class AlipayGuardConfig(
 object AlipayGuardSettings {
     const val MODEL_CODE = "AlipayGuard"
 
-    private const val PREFS_NAME = "sesame-ag-guard"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_AUTO_RESTART = "auto_restart"
     private const val KEY_FORCE_STOP = "force_stop"
@@ -45,8 +44,7 @@ object AlipayGuardSettings {
     private const val KEY_PERIODIC_MINUTES = "periodic_minutes"
     private const val KEY_REQUIRE_SCREEN_OFF = "require_screen_off"
 
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = GuardPrefs.open(context)
 
     /** 从已加载的配置模型中读取守护配置；模型尚未初始化时返回 null。 */
     @JvmStatic

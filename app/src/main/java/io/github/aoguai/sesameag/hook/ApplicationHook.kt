@@ -190,7 +190,12 @@ class ApplicationHook {
             return null
         }
         return runCatching {
-            requireXposedInterface().getRemotePreferences(SesameApplication.PREFERENCES_KEY)
+            val frameworkInterface = requireXposedInterface()
+            val current = frameworkInterface.getRemotePreferences(SesameApplication.PREFERENCES_KEY)
+            // 偏好文件已从旧名迁移；升级后模块 App 尚未启动过时新文件还是空的，
+            // 此时回落到旧文件，避免 Hook 读到一份空配置。
+            if (current.all.isNotEmpty()) return@runCatching current
+            frameworkInterface.getRemotePreferences(SesameApplication.LEGACY_PREFERENCES_KEY)
         }.onFailure {
             logFrameworkWarning("读取远程偏好失败: ${it.message}", it)
         }.getOrNull()
@@ -1322,7 +1327,7 @@ class ApplicationHook {
                 runCatching { UserMap.load(userId) }.onFailure {
                     printStackTrace(TAG, "初始化加载本地好友快照失败", it)
                 }
-                record(TAG, "Sesame-AG 开始初始化...")
+                record(TAG, "Mods 开始初始化...")
 
                 Config.load(userId)
                 LocaleSettingsApplier.apply(appContext)

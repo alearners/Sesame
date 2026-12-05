@@ -470,7 +470,7 @@ class CommandService : Service() {
         }
         val notificationManager = getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(channel)
-        // 清掉旧渠道，避免通知设置里残留「Sesame-AG 命令服务」的历史条目
+        // 清掉旧渠道，避免通知设置里残留历史条目（旧渠道 id：SesameCommandService）
         runCatching { notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
     }
 

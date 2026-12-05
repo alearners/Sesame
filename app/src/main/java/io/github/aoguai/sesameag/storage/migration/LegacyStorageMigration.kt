@@ -89,6 +89,7 @@ object LegacyStorageMigration {
         val target = try { context.packageManager.getApplicationInfo(General.PACKAGE_NAME, 0) }
         catch (_: android.content.pm.PackageManager.NameNotFoundException) { null }
         return listOfNotNull(
+            // 旧版本的外部配置目录名，必须保留原字面量才能读到升级前的数据，不能跟着改名
             File(external, "Android/media/${General.PACKAGE_NAME}/sesame-AG") to "",
             File(external, "Android/data/${General.PACKAGE_NAME}/files/logs") to "log/legacy-target-external",
             File(external, "Android/data/${General.MODULE_PACKAGE_NAME}/files/logs") to "log/legacy-module-external",
