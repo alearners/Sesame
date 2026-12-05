@@ -31,6 +31,8 @@ class SesameApplication : Application() {
         ToastUtil.init(this)
         io.github.aoguai.sesameag.storage.PrivateStorage.initialize(this)
         Log.init(this)
+        // 清掉改名之前遗留的通知渠道，避免系统通知设置里仍显示旧名字
+        io.github.aoguai.sesameag.util.NotificationChannelCleanup.run(this)
         io.github.aoguai.sesameag.util.ModuleDiagnostics.event("application", "created")
         ThemeManager.init(this)
         // 进程守护：进程启动时按已持久化的生效值恢复失活检查调度
