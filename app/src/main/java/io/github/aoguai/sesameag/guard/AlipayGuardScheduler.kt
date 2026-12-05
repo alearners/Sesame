@@ -56,6 +56,9 @@ object AlipayGuardScheduler {
     fun applyConfig(context: Context, config: AlipayGuardConfig) {
         AlipayGuardSettings.persist(context, config)
         resetFailStreakIfDisabled(context, config)
+        // 守护开启时同步拉起常驻前台服务：MIUI / HyperOS 会冻结普通后台进程，
+        // 只靠闹钟唤醒不可靠，必须先把进程抬到前台优先级。
+        GuardKeepAliveService.syncWithConfig(context, config.enabled)
         if (config.enabled) {
             // 首次开启定时重启时建立计时基线，避免配置保存后立刻触发一次重启
             if (config.periodicRestart && AlipayProcessGuard.lastRestartAt(context) == 0L) {
@@ -91,6 +94,7 @@ object AlipayGuardScheduler {
     @JvmStatic
     fun ensureScheduled(context: Context) {
         val config = AlipayGuardSettings.persisted(context)
+        GuardKeepAliveService.syncWithConfig(context, config.enabled)
         if (config.enabled) scheduleNext(context, config) else cancel(context)
     }
 

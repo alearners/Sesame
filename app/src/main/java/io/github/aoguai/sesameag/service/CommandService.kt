@@ -47,10 +47,11 @@ class CommandService : Service() {
         private const val TAG = "CommandService"
         private const val NOTIFICATION_ID = 1001
 
-        // 统一 ID 和 名称
-        private const val CHANNEL_ID = "SesameCommandService"
-        private const val CHANNEL_NAME = "Sesame-AG 命令服务"
-        private const val NOTIFICATION_TITLE = "Sesame-AG 命令服务"
+        // 统一 ID 和 名称（渠道 ID 已从 SesameCommandService 迁移，确保渠道名能刷新成 Mods）
+        private const val CHANNEL_ID = "ModsCommandService"
+        private const val LEGACY_CHANNEL_ID = "SesameCommandService"
+        private const val CHANNEL_NAME = "Mods 命令服务"
+        private const val NOTIFICATION_TITLE = "Mods 命令服务"
         private const val NOTIFICATION_CONTENT = "服务正在运行，等待执行命令..."
 
         // 设置命令执行超时时间，例如 15 秒
@@ -469,6 +470,8 @@ class CommandService : Service() {
         }
         val notificationManager = getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(channel)
+        // 清掉旧渠道，避免通知设置里残留「Sesame-AG 命令服务」的历史条目
+        runCatching { notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
     }
 
     /**

@@ -35,7 +35,7 @@ object Notify {
     private const val ALERT_CHANNEL_ID = "io.github.aoguai.sesameag.ALERTS"
     private const val RUNNING_CHANNEL_NAME = "模块运行状态"
     private const val ALERT_CHANNEL_NAME = "模块异常告警"
-    private const val SUB_TEXT = "Sesame-AG"
+    private const val SUB_TEXT = "Mods"
 
     @SuppressLint("StaticFieldLeak")
     var context: Context? = null

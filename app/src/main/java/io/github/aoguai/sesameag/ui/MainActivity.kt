@@ -162,6 +162,15 @@ class MainActivity : ComponentActivity() {
     private var latestTargetPermissionSnapshot: TargetPermissionSnapshot? = null
     private var pendingTargetPermissionSnapshotToken: Long = 0L
 
+    /** 守护开启后是否已就电池优化豁免弹过系统确认框，避免每次回前台都打扰 */
+    private var batteryExemptionRequested = false
+
+    /** 保活白名单上次同步时间，限制为低频下发 */
+    private var keepAliveWhitelistSyncedAt = 0L
+
+    /** 保活白名单重新下发的间隔（30 分钟） */
+    private val keepAliveWhitelistIntervalMs = 30 * 60 * 1000L
+
     private val autoCriticalPermissions = listOf(
         PermissionRequirement.LSPOSED_TARGET_SCOPE
     )
@@ -543,6 +552,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 守护开启时的系统级保活补齐：常驻前台服务由配置链路负责拉起，这里补两项系统授权——
+     * 电池优化豁免（系统确认框，本 Activity 会话内只请求一次）与 Root 白名单（低频同步）。
+     */
+    private fun syncGuardKeepAlive() {
+        val enabled = runCatching {
+            io.github.aoguai.sesameag.guard.AlipayGuardSettings.resolve(this).enabled
+        }.getOrDefault(false)
+        if (!enabled) return
+        if (!batteryExemptionRequested &&
+            !io.github.aoguai.sesameag.util.PermissionUtil.checkBatteryPermissions(this, packageName)
+        ) {
+            batteryExemptionRequested = true
+            io.github.aoguai.sesameag.util.PermissionUtil.checkOrRequestBatteryPermissions(this, packageName)
+        }
+        val now = System.currentTimeMillis()
+        if (now - keepAliveWhitelistSyncedAt < keepAliveWhitelistIntervalMs) return
+        keepAliveWhitelistSyncedAt = now
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { io.github.aoguai.sesameag.guard.GuardWhitelist.apply(applicationContext) }
+                .onFailure {
+                    io.github.aoguai.sesameag.util.Log.printStackTrace("MainActivity", "同步保活白名单失败", it)
+                }
+        }
+    }
+
     /** 进程守护手动触发：在模块进程内直接跑一次失活检查，不经过目标应用广播。 */
     private fun runGuardCheckNow(detail: String): LogSource? {
         lifecycleScope.launch(Dispatchers.IO) {
@@ -590,6 +625,7 @@ class MainActivity : ComponentActivity() {
         // 进程守护：把界面上的守护开关与节奏同步为生效值并重排调度
         runCatching { io.github.aoguai.sesameag.guard.AlipayGuardScheduler.applySettings(this) }
             .onFailure { io.github.aoguai.sesameag.util.Log.printStackTrace("MainActivity", "同步进程守护配置失败", it) }
+        syncGuardKeepAlive()
         if (
             pendingPermissionRequest == PermissionRequirement.LSPOSED_TARGET_SCOPE &&
             LsposedServiceManager.hasTargetScope(General.PACKAGE_NAME)

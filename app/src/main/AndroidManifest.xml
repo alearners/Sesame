@@ -73,6 +73,18 @@
             </intent-filter>
         </service>
 
+        <!-- 进程守护常驻服务：守护开关打开时保持模块进程处于前台优先级 -->
+        <service
+            android:name="io.github.aoguai.sesameag.guard.GuardKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="进程守护常驻，保持失活检测链路存活" />
+        </service>
+
         <receiver
             android:name="io.github.aoguai.sesameag.hook.keepalive.ScheduledTriggerReceiver"
             android:enabled="true"
