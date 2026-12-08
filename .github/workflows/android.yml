@@ -2,9 +2,11 @@ name: Release Build
 run-name: Release Build - ${{ github.ref_name }}
 
 on:
-  push:
-    tags:
-      - "[0-9]*-*"
+  # 上游原版发布线。本仓没有 ANDROID_SIGNING_KEY / ANDROID_KEY_ALIAS /
+  # OFFICIAL_SIGNING_CERT_SHA256 / ARTIFACT_PASSWORD 这些密钥，靠 tag 触发只会
+  # 在 preflight 直接失败并留一个红叉；tag 发布统一由 build-sesame-ag.yml 负责，
+  # 这里只保留手动触发备用（万一以后补齐密钥）。
+  workflow_dispatch:
 
 env:
   CI: "true"
