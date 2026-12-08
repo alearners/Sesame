@@ -8,7 +8,7 @@ import io.github.aoguai.sesameag.model.modelFieldExt.IntegerModelField
 import io.github.aoguai.sesameag.model.withDesc
 
 /**
- * 进程守护模块（仅 dev-mods 构建线）。
+ * 进程守护模块（仅 mods 构建线）。
  *
  * 负责失活检测与进程重启的开关与节奏配置，实际检测与重启由 [io.github.aoguai.sesameag.guard]
  * 包内的调度器在模块进程中执行。

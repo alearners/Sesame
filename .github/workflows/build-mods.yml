@@ -1,14 +1,14 @@
-name: Mods 构建（dev-mods）
+name: Mods 构建（mods）
 
 # 双线出包中的「改造版」线：
 #   官方线 = build-sesame-ag.yml，构建上游原始提交，产物 Sesame-AG-<ver>-<abi>.apk
-#   改造线 = 本文件，先把上游同步进 dev-mods（冲突保留 Mods 侧），产物 Mods-<ver>-<abi>.apk
+#   改造线 = 本文件，先把上游同步进 mods（冲突保留 Mods 侧），产物 Mods-<ver>-<abi>.apk
 # 两条线的 versionName / versionCode 同源（上游 gradle.properties 的 appVersion + 上游 dev 提交数），
 # 所以同一轮出包只有名称与包名不同，版本号完全一致，例如 0.2.8 / 4434 两侧都是。
 on:
   push:
     branches:
-      - dev-mods
+      - mods
   workflow_dispatch:
   schedule:
     - cron: '0 0 */3 * *'
@@ -36,9 +36,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: 检出 dev-mods
+      # 显式指定 ref：定时触发时工作流跑在默认分支（main）上，
+      # 不加这一行会去构建 main 里的上游代码，sync 也会推错地方。
+      - name: 检出 mods
         uses: actions/checkout@v5
         with:
+          ref: mods
           fetch-depth: 0
 
       - name: 安装 JDK ${{ env.JAVA_VERSION }}
@@ -56,7 +59,7 @@ jobs:
 
       # 步骤一：完整同步上游。冲突处一律保留 Mods 侧（-X ours），
       # 与官方线 dev 分支的 -X theirs 方向相反，两条线互不污染。
-      - name: 同步上游到 dev-mods
+      - name: 同步上游到 mods
         id: sync
         run: |
           git config user.name "github-actions[bot]"
@@ -70,8 +73,8 @@ jobs:
           fi
           git merge "upstream/${UPSTREAM_BRANCH}" --no-commit --no-ff -X ours || true
           git add -A
-          git commit -m "Merge upstream/${UPSTREAM_BRANCH} into dev-mods [skip ci]" || true
-          git push origin HEAD:dev-mods
+          git commit -m "Merge upstream/${UPSTREAM_BRANCH} into mods [skip ci]" || true
+          git push origin HEAD:mods
           echo "merged=true" >> "$GITHUB_OUTPUT"
 
       # 步骤二：版本号与官方线同源，全部从上游取，不写死。
