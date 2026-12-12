@@ -1,0 +1,207 @@
+name: Mods 构建（mods）
+
+# 双线出包中的「改造版」线：
+#   官方线 = build-sesame-ag.yml，构建上游原始提交，产物 Sesame-AG-<ver>-<abi>.apk
+#   改造线 = 本文件，先把上游同步进 mods（冲突保留 Mods 侧），产物 Mods-<ver>-<abi>.apk
+# 两条线的 versionName / versionCode 同源（上游 gradle.properties 的 appVersion + 上游 dev 提交数），
+# 所以同一轮出包只有名称与包名不同，版本号完全一致，例如 0.2.8 / 4434 两侧都是。
+on:
+  push:
+    branches:
+      - mods
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 */3 * *'
+
+concurrency:
+  group: mods-build
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  JAVA_VERSION: "17"
+  ANDROID_API_LEVEL: "37"
+  ANDROID_PLATFORM: "android-37.0"
+  ANDROID_BUILD_TOOLS: "37.0.0"
+  RELEASE_DIR: "app/build/outputs/apk/release"
+  SIGN_DIR: "app/build/outputs/apk/sign-in"
+  STAGING_DIR: "app/build/outputs/apk/mods"
+  UPSTREAM_REPO: "Sesame-AG/Sesame-AG"
+  UPSTREAM_BRANCH: "dev"
+
+jobs:
+  build:
+    name: "🔧 同步上游并构建 Mods 包"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # 显式指定 ref：定时触发时工作流跑在默认分支（main）上，
+      # 不加这一行会去构建 main 里的上游代码，sync 也会推错地方。
+      - name: 检出 mods
+        uses: actions/checkout@v5
+        with:
+          ref: mods
+          fetch-depth: 0
+
+      - name: 安装 JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: 安装构建工具
+        run: |
+          sdkmanager --install "platforms;${ANDROID_PLATFORM}" "build-tools;${ANDROID_BUILD_TOOLS}" >/dev/null
+
+      # 步骤一：完整同步上游。冲突处一律保留 Mods 侧（-X ours），
+      # 与官方线 dev 分支的 -X theirs 方向相反，两条线互不污染。
+      - name: 同步上游到 mods
+        id: sync
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || true
+          git fetch --no-tags --quiet upstream "${UPSTREAM_BRANCH}"
+          if git merge-base --is-ancestor "upstream/${UPSTREAM_BRANCH}" HEAD; then
+            echo "已包含上游最新提交，跳过合并"
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge "upstream/${UPSTREAM_BRANCH}" --no-commit --no-ff -X ours || true
+          git add -A
+          git commit -m "Merge upstream/${UPSTREAM_BRANCH} into mods [skip ci]" || true
+          git push origin HEAD:mods
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      # 步骤二：版本号与官方线同源，全部从上游取，不写死。
+      # 不能取本仓 HEAD 的提交数：历史里有 Merge 提交，会比上游多。
+      - name: 解析上游版本号与提交数
+        id: upstream
+        run: |
+          SHA="$(git rev-parse "upstream/${UPSTREAM_BRANCH}")"
+          BUILD_NO="$(git rev-list --count "${SHA}")"
+          VERSION="$(git show "${SHA}:gradle.properties" 2>/dev/null | grep '^appVersion=' | head -n 1 | cut -d'=' -f 2 | tr -d '[:space:]')"
+          [ -n "${VERSION}" ] || VERSION="$(grep '^appVersion=' gradle.properties 2>/dev/null | head -n 1 | cut -d'=' -f 2 | tr -d '[:space:]')"
+          [ -n "${VERSION}" ] || VERSION="0.0.0"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_no=${BUILD_NO}" >> "$GITHUB_OUTPUT"
+          echo "构建对象 = 上游 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} ${SHA:0:10}，版本 ${VERSION}，构建号 ${BUILD_NO}"
+
+      - name: 构建 release
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease \
+            -PappVersionCode=${{ steps.upstream.outputs.build_no }} \
+            -PappVersion=${{ steps.upstream.outputs.version }}
+
+      # 与官方线同一把正式签名密钥（KEYSTORE_*），不再用 debug keystore。
+      # 注意：首次从 debug 签名切到正式签名，设备上需先卸载旧 Mods 包才能安装。
+      - name: 准备待签名 APK
+        run: |
+          rm -rf "${SIGN_DIR}"
+          mkdir -p "${SIGN_DIR}"
+          find "${RELEASE_DIR}" -maxdepth 1 -type f -name "*.apk" -exec cp {} "${SIGN_DIR}/" \;
+          if [ -z "$(ls -A "${SIGN_DIR}")" ]; then
+            echo "::error::未找到任何 APK 文件"
+            exit 1
+          fi
+          ls -lh "${SIGN_DIR}"
+
+      - name: 正式签名
+        id: sign_apks
+        uses: ilharp/sign-android-release@v2
+        with:
+          releaseDir: ${{ env.SIGN_DIR }}
+          signingKey: ${{ secrets.KEYSTORE_BASE64 }}
+          keyAlias: ${{ secrets.KEY_ALIAS }}
+          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+          buildToolsVersion: ${{ env.ANDROID_BUILD_TOOLS }}
+
+      - name: 归集并改名
+        run: |
+          VERSION="${{ steps.upstream.outputs.version }}"
+          rm -rf "${STAGING_DIR}"
+          mkdir -p "${STAGING_DIR}"
+          IFS=':' read -r -a signed <<< "${{ steps.sign_apks.outputs.signedFiles }}"
+          copied=0
+          for f in "${signed[@]}"; do
+            [ -n "${f}" ] || continue
+            [ -f "${f}" ] || continue
+            base="$(basename "${f}")"
+            abi="universal"
+            case "${base}" in
+              *arm64-v8a*) abi="arm64-v8a" ;;
+              *armeabi-v7a*) abi="armeabi-v7a" ;;
+              *x86_64*) abi="x86_64" ;;
+              *x86*) abi="x86" ;;
+            esac
+            cp "${f}" "${STAGING_DIR}/Mods-${VERSION}-${abi}.apk"
+            echo "  ${base} -> Mods-${VERSION}-${abi}.apk"
+            copied=$((copied + 1))
+          done
+          if [ "${copied}" -eq 0 ]; then
+            echo "::error::签名产物为空，未归集到任何 APK"
+            exit 1
+          fi
+          cd "${STAGING_DIR}"
+          sha256sum -- *.apk > SHA256SUMS
+          ls -lh .
+
+      - name: 校验包信息
+        run: |
+          VERSION="${{ steps.upstream.outputs.version }}"
+          EXPECT_CODE="${{ steps.upstream.outputs.build_no }}"
+          apk="${STAGING_DIR}/Mods-${VERSION}-arm64-v8a.apk"
+          [ -f "${apk}" ] || apk="$(ls "${STAGING_DIR}"/*.apk | head -n 1)"
+          echo "校验对象：${apk}"
+          AAPT2="$(ls "${ANDROID_HOME}"/build-tools/*/aapt2 2>/dev/null | head -n 1)"
+          APKSIGNER="$(ls "${ANDROID_HOME}"/build-tools/*/apksigner 2>/dev/null | head -n 1)"
+          echo "工具：aapt2=${AAPT2} apksigner=${APKSIGNER}"
+          "${AAPT2}" dump badging "${apk}" | head -n 3
+          "${APKSIGNER}" verify --print-certs "${apk}" | grep -i "SHA-256" || true
+          ACTUAL_VER="$("${AAPT2}" dump badging "${apk}" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
+          ACTUAL_CODE="$("${AAPT2}" dump badging "${apk}" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")"
+          ACTUAL_PKG="$("${AAPT2}" dump badging "${apk}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          echo "实测 package=${ACTUAL_PKG} versionName=${ACTUAL_VER} versionCode=${ACTUAL_CODE}"
+          SIGNER="$("${APKSIGNER}" verify --print-certs "${apk}" | sed -n "s/.*SHA-256 digest: //p" | head -n 1)"
+          echo "签名证书 SHA-256 = ${SIGNER}"
+          if echo "${SIGNER}" | tr 'A-F' 'a-f' | grep -q "^5f20e1d8"; then
+            echo "❌ 仍是 debug 签名，未使用正式签名"
+            exit 1
+          fi
+          [ "${ACTUAL_PKG}" = "com.mods" ] || { echo "❌ 包名不是 com.mods"; exit 1; }
+          [ "${ACTUAL_VER}" = "${VERSION}" ] || { echo "❌ versionName 期望 ${VERSION}，实际 ${ACTUAL_VER}"; exit 1; }
+          [ "${ACTUAL_CODE}" = "${EXPECT_CODE}" ] || { echo "❌ versionCode 期望 ${EXPECT_CODE}，实际 ${ACTUAL_CODE}"; exit 1; }
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mods-${{ steps.upstream.outputs.version }}-${{ steps.upstream.outputs.build_no }}
+          path: app/build/outputs/apk/mods/*
+          if-no-files-found: error
+
+      - name: 发布 Mods Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mods-${{ steps.upstream.outputs.version }}
+          name: Mods ${{ steps.upstream.outputs.version }}（${{ steps.upstream.outputs.build_no }}）
+          body: |
+            改造版 Mods 包（正式签名）
+            - 版本：${{ steps.upstream.outputs.version }}，versionCode ${{ steps.upstream.outputs.build_no }}
+            - 官方版对应：Sesame-AG ${{ steps.upstream.outputs.version }}，版本号完全一致
+            - 上游提交：${{ steps.upstream.outputs.sha }}
+            - 包名：com.mods，可与官方包共存
+            - 签名：与官方线同一把 release keystore（非 debug）
+            - 从旧 debug 签名版本升级需先卸载一次
+          files: |
+            app/build/outputs/apk/mods/*.apk
+            app/build/outputs/apk/mods/SHA256SUMS
+          overwrite_files: true
+          make_latest: false
+          fail_on_unmatched_files: true
