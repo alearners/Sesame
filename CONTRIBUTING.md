@@ -1,5 +1,9 @@
 # CONTRIBUTING
 
+> [!IMPORTANT]
+> 本仓库是 `alearners/Sesame`，是 [Sesame-AG/Sesame-AG](https://github.com/Sesame-AG/Sesame-AG) 的个人 Fork：Issues 已关闭，提交的 Pull Request 不会被合并。
+> 下面关于 Issue / PR 的规则适用于上游仓库。本仓的分支结构、出包流程与构建基线见 [FORK.md](FORK.md)。
+
 `Sesame-AG` 的维护目标是学习研究、代码整理、调试辅助与公开协作，不是商业化产品支持仓库。
 
 在提交 Issue 或 Pull Request 之前，请先阅读 [README.md](README.md) 和 [LEGAL.md](LEGAL.md)。如果你的诉求与项目定位、法律边界或现有模板明显冲突，相关内容可能会被直接关闭或忽略。
