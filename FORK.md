@@ -1,0 +1,131 @@
+# 本 Fork 说明（alearners/Sesame）
+
+> 本文档描述本仓库的分支结构、出包流程与运维约定，`main` / `dev` / `mods` 三条分支内容一致。
+> 上游项目：[Sesame-AG/Sesame-AG](https://github.com/Sesame-AG/Sesame-AG)。本仓是它的个人 Fork，与官方无关。
+
+---
+
+## 1. 两条出包线
+
+| 出包线 | 分支 | 构建对象 | 包名 | 产物命名 |
+| --- | --- | --- | --- | --- |
+| 官方线 | `dev` | 上游最新提交的原样代码 | `io.github.aoguai.sesameag` | `Sesame-AG-<ver>-<abi>.apk` |
+| 改造线 | `mods` | 上游代码 + 本地改造（通知文案、进程守护、包名） | `com.mods` | `Mods-<ver>-<abi>.apk` |
+
+两条线的 versionName / versionCode 同源，同一轮出包版本号完全一致（例如 `0.2.9` / `4447`），因此两个包可以同时安装在同一台设备上，互不覆盖。
+
+ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个 Release 附 `SHA256SUMS`。
+
+---
+
+## 2. 分支职责
+
+| 分支 | 默认分支 | 职责 | 是否出包 |
+| --- | --- | --- | --- |
+| `main` | ✅ | 只负责定时任务注册（GitHub 仅从默认分支读取 `schedule`）与上游 `main` 快照 | 否，无构建触发 |
+| `dev` |  | 官方线源码 + `build-sesame-ag.yml` | 是 |
+| `mods` |  | 改造线源码 + `build-mods.yml` | 是 |
+
+> 分支名 `dev-mods` 已于 2026-12-08 更名为 `mods`，旧分支已删除，工作流与脚本内的分支名同步更新。
+
+---
+
+## 3. GitHub Actions 出包
+
+### 3.1 触发条件
+
+| 工作流 | 文件 | 触发 | 说明 |
+| --- | --- | --- | --- |
+| Mods 构建（mods） | `build-mods.yml` | push 到 `mods`、手动、`cron 0 0 */3 * *` | 单 job，13 步 |
+| Sesame-AG 第三方构建 | `build-sesame-ag.yml` | push 到 `dev`、push tag `[0-9]*-*`、手动、同一 `cron` | 5 个 job |
+| Release Build | `android.yml` | 仅手动 `workflow_dispatch` | 上游原版发布线；需要 `ANDROID_*` 等密钥，本仓没有，tag 触发已关闭 |
+| Pull Request Check | `pull_request_check.yml` | PR opened / synchronize / reopened / ready_for_review，`branches: "**"` | 只做编译校验，不引用 secret |
+| Issue Intake | `add_labels.yml` | issues / issue_comment 事件 | 本仓 Issues 已关闭，实际不会触发 |
+| Issue Close Question | `issue_close_question.yml` | `cron 0 0 * * *`、手动 | 关闭带 `need info` 标签且 3 天未更新的 issue，Issues 关闭时空转 |
+
+`cron` 走 UTC，`0 0 */3 * *` 即北京时间每三天 08:00 一轮；两条出包线共用同一次定时。
+
+### 3.2 改造线（`mods`）的 13 个步骤
+
+1. 检出 mods
+2. 安装 JDK 17
+3. 安装 Android SDK
+4. 安装构建工具（`platforms;android-37.0`、`build-tools;37.0.0`）
+5. 同步上游到 mods
+6. 解析上游版本号与提交数
+7. 构建 release
+8. 准备待签名 APK
+9. 正式签名
+10. 归集并改名
+11. 校验包信息
+12. 上传产物
+13. 发布 Mods Release
+
+关键约束：第 6 步的版本号取上游 `gradle.properties` 的 `appVersion` 与上游提交数，不取本仓 HEAD（本仓含 Merge 提交，会偏大）；第 11 步强制校验包名为 `com.mods`、版本号与构建号匹配、证书不得是 debug 签名，任一项不符直接失败。
+
+### 3.3 官方线（`dev`）的 5 个 job
+
+- `sync-dev`：合并上游 `dev`（`-X theirs`），保护 `.github/workflows`，`push origin dev --force-with-lease`。仅 `schedule` / 手动触发。
+- `sync-main`：同上，同步上游 `main`，`continue-on-error`。仅 `schedule` / 手动触发。
+- `build-and-release`：条件 `always() && (dispatch || push || dev_updated == 'true')`；tag 事件检出该 tag，否则检出 `dev`，随后强制切到上游原始提交构建，共 18 步；产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>`，并清理旧版本只保留最近 3 个。
+- `notify-email`：通过 `smtp.qq.com` 发送构建结果邮件。
+- `notify-failure`：失败时输出摘要到 Job Summary。
+
+---
+
+## 4. 本机打包（本地出包）
+
+- 出包机：ASUS 本机 Gradle，不依赖 GitHub Actions。
+- 构建配置：`release` 构建类型已开启 R8（`isMinifyEnabled = true`）与资源裁剪（`isShrinkResources = true`）；`debug` 两者均为关闭。
+- 原则：只做体积优化与必要改造，不改功能模块；主仓同步产物同样适用。
+- 产物命名 `Sesame-AG-<构建号>-<版本>-<abi>.apk`，Release tag `v<构建号>-<版本>`，与 CI 的 tag 空间（`mods-<ver>`、`<ver>-<YYYYMMDD>-<sha8>`）互不冲突，可并存。
+- Actions 额度紧张或需要马上出包时优先本机，CI 工作流保留作定时备用。
+
+---
+
+## 5. 版本号规则
+
+- versionName = 上游 `gradle.properties` 的 `appVersion`。
+- versionCode = 上游 `dev` 分支的提交数。
+- 构建时通过 `-PappVersion=` / `-PappVersionCode=` 注入，`app/build.gradle.kts` 优先读取这两个参数，取不到才回退到本仓 `gitCommitCount`。
+
+---
+
+## 6. 密钥清单
+
+| 名称 | 用途 |
+| --- | --- |
+| `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` | 两条线共用的 release 签名（同一把证书） |
+| `GH_PAT` | 跨分支强推、Release 清理 |
+| `EMAIL_USERNAME`、`EMAIL_PASSWORD`、`EMAIL_RECEIVER` | 构建结果邮件 |
+| `SESAME_KEYSTORE_*`、`DULI_KEYSTORE_*` | 早期多签名实验遗留，当前流程不再使用 |
+
+本仓**没有** `ANDROID_SIGNING_KEY`、`ANDROID_KEY_ALIAS`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_PASSWORD`、`TARGET_REPO_PAT`、`ARTIFACT_PASSWORD`，也没有 `OFFICIAL_SIGNING_CERT_SHA256` 变量。这正是 `android.yml` 必须关闭 tag 触发的原因：它的 preflight 会逐个校验上述密钥，缺一项就在正式发布前报错留红叉。
+
+---
+
+## 7. 上游同步机制
+
+- 同步在 CI 内完成，不依赖本地：临时 `git remote add upstream https://github.com/Sesame-AG/Sesame-AG.git`。
+- 冲突策略：`dev` / `main` 用 `-X theirs`（上游优先），`mods` 用 `-X ours`（改造优先），两条线互不污染。
+- 工作流目录保护：合并前记录 `BEFORE_SHA`，合并后 `rm -rf .github/workflows` 再从 `BEFORE_SHA` 恢复，避免上游新增的 workflow 覆盖本仓配置。
+- 推送方式：`dev` / `main` 用 `--force-with-lease` 强推，`mods` 普通推送 `HEAD:mods`。
+- 已包含上游最新提交时直接跳过合并，不产生空提交。
+
+---
+
+## 8. 维护备忘
+
+- 推送：本机到 `github.com` 的 git 通道偶发 `Recv failure: Connection was reset`，改用 `git -c http.version=HTTP/1.1 push` 并设置 `GIT_HTTP_LOW_SPEED_LIMIT=1`、`GIT_HTTP_LOW_SPEED_TIME=90` 通常可以推上去；同期 `gh api` 不受影响。
+- 只改文档或注释的提交在标题加 `[skip ci]`，避免触发构建与发布。
+- 核对分支：`gh api repos/alearners/Sesame/branches/<分支> --jq .commit.sha`。
+- 查看运行：`gh run list --limit 10`，或 `gh run list --workflow=build-mods.yml`。
+- 仓库已关闭 Issues，`add_labels.yml` 与 `issue_close_question.yml` 属于空转，保留不影响构建。
+
+---
+
+## 9. 变更记录
+
+- 2026-12-16：更新三条分支的说明文档（新增本文件，修订 `README.md`、`CONTRIBUTING.md`）。
+- 2026-12-12：`main` 压缩提交历史，保留最新代码快照。
+- 2026-12-08：`dev-mods` 更名为 `mods`，构建脚本同步改名；`android.yml` 关闭 tag 触发，改为仅手动。
