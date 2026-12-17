@@ -20,21 +20,21 @@
 
 ## 📦 出包方式
 
-两条线都在仓库内打包，**只在手动触发时出包**——push、tag、定时都不自动打包。
+两条线都在仓库内打包，由 GitHub Actions 完成：**push 到对应分支即出包，每三天定时也自动出包**，需要时还可手动触发。本地只同步修改代码，不打包、不设本地自动打包。
 
 | 项目 | 说明 |
 | --- | --- |
-| 触发方式 | GitHub Actions 手动 `workflow_dispatch`（Actions → 选工作流 → Run workflow） |
+| 触发方式 | 自动：push 到 `dev` / `mods`、`cron 0 0 */3 * *`（UTC，北京时间每三天 08:00）；手动 `workflow_dispatch` 兜底 |
 | 改造线 | `build-mods.yml`，产物 `Mods-<ver>-<abi>.apk`，Release tag `mods-<ver>` |
 | 官方线 | `build-sesame-ag.yml`，产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>` |
-| 定时任务 | `cron 0 0 */3 * *`（UTC，北京时间每三天 08:00）只同步上游 `main` / `dev`，不出包 |
+| 定时任务 | 先同步上游 `main` / `dev`，上游 `dev` 有新提交才出包，没更新只发「无更新」邮件 |
 
 - **版本号同源**：versionName 取上游 `gradle.properties` 的 `appVersion`，versionCode 取上游 `dev` 分支提交数（例如 `0.2.9` / `4447`），两条线同一轮出包版本号完全一致。
 - **ABI 覆盖**：`arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个 Release 附 `SHA256SUMS`。
 - **构建环境**：Ubuntu Latest + JDK 17 + Android SDK 37（`platforms;android-37.0`、`build-tools;37.0.0`）。
 - **签名**：两条线共用同一把 release keystore，非 debug 签名。
 - **打包配置**：`release` 已开启 R8 与资源裁剪，只优化体积，不改功能模块。
-- **通知**：官方线手动出包完成后自动发送邮件。
+- **通知**：官方线出包完成后自动发送邮件。
 
 ---
 
@@ -44,7 +44,7 @@
 
 - 自动同步上游代码 → 自动签名构建 → 自动发布 Release → 邮件通知
 - 自定义签名证书由 AI 协助生成
-- 流水线在 GitHub Actions 上运行：定时只同步上游，出包需手动触发
+- 流水线在 GitHub Actions 上运行：push 或每三天定时自动出包，也可手动触发；本地只同步修改，不打包
 
 **AI 写码不保证构建产物的安全性、稳定性或适用性。**
 
