@@ -16,12 +16,13 @@
 > [!NOTE]
 > **本仓库是 `Sesame-AG` 的个人改造 Fork，不是官方仓库。**
 > 分支职责、出包流程、工作流与密钥清单见 [FORK.md](FORK.md)；Issues 已关闭，详细协作边界见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+> 两条出包线都在仓库内由 GitHub Actions 打包。
 
 | 分支 | 定位 | 产物 |
 | --- | --- | --- |
-| `main` | 默认分支，只承载定时任务注册与上游 `main` 快照 | 不出包 |
-| `dev` | 官方线，构建上游原样代码 | `Sesame-AG-<ver>-<abi>.apk` |
-| `mods` | 改造线，构建 Mods 版（包名 `com.mods`，可与官方版共存） | `Mods-<ver>-<abi>.apk` |
+| `main` | 同步上游仓库，默认分支 | 不出包 |
+| `dev` | 遵循上游更新打包，构建上游原样代码 | `Sesame-AG-<ver>-<abi>.apk` |
+| `mods` | 改造仓库打包，构建 Mods 版（包名 `com.mods`，可与官方版共存） | `Mods-<ver>-<abi>.apk` |
 
 ---
 

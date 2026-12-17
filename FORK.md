@@ -7,10 +7,12 @@
 
 ## 1. 两条出包线
 
-| 出包线 | 分支 | 构建对象 | 包名 | 产物命名 |
+两条线都是**仓库打包**：在仓库内由 GitHub Actions 跑 Gradle 出包并发布到本仓 Release，没有本机打包路径。`main` 不出包，只负责同步上游仓库。
+
+| 出包线 | 分支 | 打包什么 | 包名 | 产物命名 |
 | --- | --- | --- | --- | --- |
-| 官方线 | `dev` | 上游最新提交的原样代码 | `io.github.aoguai.sesameag` | `Sesame-AG-<ver>-<abi>.apk` |
-| 改造线 | `mods` | 上游代码 + 本地改造（通知文案、进程守护、包名） | `com.mods` | `Mods-<ver>-<abi>.apk` |
+| 改造线（改造仓库打包） | `mods` | 本仓 `mods` 分支的代码：先并入上游，冲突保留改造侧 | `com.mods` | `Mods-<ver>-<abi>.apk` |
+| 官方线（遵循上游更新打包） | `dev` | 上游 `dev` 的最新原始提交，不改一行代码 | `io.github.aoguai.sesameag` | `Sesame-AG-<ver>-<abi>.apk` |
 
 两条线的 versionName / versionCode 同源，同一轮出包版本号完全一致（例如 `0.2.9` / `4447`），因此两个包可以同时安装在同一台设备上，互不覆盖。
 
@@ -22,15 +24,15 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 | 分支 | 默认分支 | 职责 | 是否出包 |
 | --- | --- | --- | --- |
-| `main` | ✅ | 只负责定时任务注册（GitHub 仅从默认分支读取 `schedule`）与上游 `main` 快照 | 否，无构建触发 |
-| `dev` |  | 官方线源码 + `build-sesame-ag.yml` | 是 |
-| `mods` |  | 改造线源码 + `build-mods.yml` | 是 |
+| `main` | ✅ | 同步上游仓库：合并上游 `main` 并强推，同时承载定时任务注册（GitHub 仅从默认分支读取 `schedule`） | 否，无构建触发 |
+| `dev` |  | 遵循上游更新打包：承载 `build-sesame-ag.yml` 与上游 `dev` 的合并结果 | 是 |
+| `mods` |  | 改造仓库打包：承载 `build-mods.yml` 与改造代码 | 是 |
 
 > 分支名 `dev-mods` 已于 2026-12-08 更名为 `mods`，旧分支已删除，工作流与脚本内的分支名同步更新。
 
 ---
 
-## 3. GitHub Actions 出包
+## 3. 仓库打包工作流（GitHub Actions）
 
 ### 3.1 触发条件
 
@@ -73,13 +75,14 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 ---
 
-## 4. 本机打包（本地出包）
+## 4. 打包方式与产物
 
-- 出包机：ASUS 本机 Gradle，不依赖 GitHub Actions。
-- 构建配置：`release` 构建类型已开启 R8（`isMinifyEnabled = true`）与资源裁剪（`isShrinkResources = true`）；`debug` 两者均为关闭。
-- 原则：只做体积优化与必要改造，不改功能模块；主仓同步产物同样适用。
-- 产物命名 `Sesame-AG-<构建号>-<版本>-<abi>.apk`，Release tag `v<构建号>-<版本>`，与 CI 的 tag 空间（`mods-<ver>`、`<ver>-<YYYYMMDD>-<sha8>`）互不冲突，可并存。
-- Actions 额度紧张或需要马上出包时优先本机，CI 工作流保留作定时备用。
+两条线都是仓库打包，出包动作全部在仓库的 GitHub Actions 里完成，本机不承担出包。
+
+- 改造线：`build-mods.yml` 直接构建 `mods` 分支检出后的代码（上游 + 改造），产物 `Mods-<ver>-<abi>.apk`，Release tag `mods-<ver>`，同名 Release 覆盖发布。
+- 官方线：`build-sesame-ag.yml` 先合并上游，再强制切到上游原始提交构建，产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>`，并清理旧版本只保留最近 3 个。
+- 打包配置：`release` 构建类型已开启 R8（`isMinifyEnabled = true`）与资源裁剪（`isShrinkResources = true`），`debug` 两者均为关闭；优化只针对体积，不改功能模块。
+- 两条线共用同一把 release keystore 签名，可同机共存安装。
 
 ---
 
@@ -126,6 +129,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 ## 9. 变更记录
 
+- 2026-12-17：按实际出包口径修订——`mods` 改造仓库打包、`dev` 遵循上游更新打包，两条线都是仓库打包，`main` 只同步上游仓库；删除本机打包相关描述。
 - 2026-12-16：更新三条分支的说明文档（新增本文件，修订 `README.md`、`CONTRIBUTING.md`）。
 - 2026-12-12：`main` 压缩提交历史，保留最新代码快照。
 - 2026-12-08：`dev-mods` 更名为 `mods`，构建脚本同步改名；`android.yml` 关闭 tag 触发，改为仅手动。
