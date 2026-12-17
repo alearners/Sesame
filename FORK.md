@@ -36,16 +36,20 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 ### 3.1 触发条件
 
+**不自动打包**：任何 push、tag、定时任务都不会出包。出包只能手动触发（Actions → 选工作流 → Run workflow）；定时任务只用来同步上游。
+
 | 工作流 | 文件 | 触发 | 说明 |
 | --- | --- | --- | --- |
-| Mods 构建（mods） | `build-mods.yml` | push 到 `mods`、手动、`cron 0 0 */3 * *` | 单 job，13 步 |
-| Sesame-AG 第三方构建 | `build-sesame-ag.yml` | push 到 `dev`、push tag `[0-9]*-*`、手动、同一 `cron` | 5 个 job |
+| Mods 构建（mods） | `build-mods.yml` | 仅手动 `workflow_dispatch` | 单 job，13 步；同步上游与出包在同一次手动运行里完成 |
+| Sesame-AG 第三方构建 | `build-sesame-ag.yml` | 手动出包 + `cron 0 0 */3 * *`（定时只同步，不出包） | 5 个 job |
 | Release Build | `android.yml` | 仅手动 `workflow_dispatch` | 上游原版发布线；需要 `ANDROID_*` 等密钥，本仓没有，tag 触发已关闭 |
 | Pull Request Check | `pull_request_check.yml` | PR opened / synchronize / reopened / ready_for_review，`branches: "**"` | 只做编译校验，不引用 secret |
 | Issue Intake | `add_labels.yml` | issues / issue_comment 事件 | 本仓 Issues 已关闭，实际不会触发 |
 | Issue Close Question | `issue_close_question.yml` | `cron 0 0 * * *`、手动 | 关闭带 `need info` 标签且 3 天未更新的 issue，Issues 关闭时空转 |
 
-`cron` 走 UTC，`0 0 */3 * *` 即北京时间每三天 08:00 一轮；两条出包线共用同一次定时。
+`cron` 走 UTC，`0 0 */3 * *` 即北京时间每三天 08:00 一轮；该定时只跑 `sync-dev` / `sync-main` 两个同步 job，`build-and-release` 的条件是 `github.event_name == 'workflow_dispatch'`，定时不会命中。
+
+`mods` 分支的上游同步绑定在出包里，因此 `mods` 的代码只会在手动出包时并入上游。
 
 ### 3.2 改造线（`mods`）的 13 个步骤
 
@@ -69,7 +73,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 - `sync-dev`：合并上游 `dev`（`-X theirs`），保护 `.github/workflows`，`push origin dev --force-with-lease`。仅 `schedule` / 手动触发。
 - `sync-main`：同上，同步上游 `main`，`continue-on-error`。仅 `schedule` / 手动触发。
-- `build-and-release`：条件 `always() && (dispatch || push || dev_updated == 'true')`；tag 事件检出该 tag，否则检出 `dev`，随后强制切到上游原始提交构建，共 18 步；产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>`，并清理旧版本只保留最近 3 个。
+- `build-and-release`：条件 `github.event_name == 'workflow_dispatch'`（只手动出包，定时与 push 都不进）；手动运行时先合并上游，再检出 `dev`，随后强制切到上游原始提交构建，共 18 步；产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>`，并清理旧版本只保留最近 3 个。
 - `notify-email`：通过 `smtp.qq.com` 发送构建结果邮件。
 - `notify-failure`：失败时输出摘要到 Job Summary。
 
@@ -120,7 +124,9 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 ## 8. 维护备忘
 
 - 推送：本机到 `github.com` 的 git 通道偶发 `Recv failure: Connection was reset`，改用 `git -c http.version=HTTP/1.1 push` 并设置 `GIT_HTTP_LOW_SPEED_LIMIT=1`、`GIT_HTTP_LOW_SPEED_TIME=90` 通常可以推上去；同期 `gh api` 不受影响。
-- 只改文档或注释的提交在标题加 `[skip ci]`，避免触发构建与发布。
+- 出包：没有自动打包，改代码后不会自动出包。需要新包时手动跑对应工作流——改造线 `gh workflow run build-mods.yml --ref mods`，官方线 `gh workflow run build-sesame-ag.yml --ref dev`。
+- 本机只做代码修改与同步（`git fetch` / `git push`），不承担出包。
+- 只改文档或注释的提交在标题加 `[skip ci]`。
 - 核对分支：`gh api repos/alearners/Sesame/branches/<分支> --jq .commit.sha`。
 - 查看运行：`gh run list --limit 10`，或 `gh run list --workflow=build-mods.yml`。
 - 仓库已关闭 Issues，`add_labels.yml` 与 `issue_close_question.yml` 属于空转，保留不影响构建。
@@ -129,6 +135,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 ## 9. 变更记录
 
+- 2026-12-17：改为手动出包。`build-mods.yml` 去掉 push 与定时触发，只保留 `workflow_dispatch`；`build-sesame-ag.yml` 去掉 push（含 tag）触发，定时只跑上游同步，构建 job 条件收窄为 `workflow_dispatch`。本机只做代码修改与同步。
 - 2026-12-17：按实际出包口径修订——`mods` 改造仓库打包、`dev` 遵循上游更新打包，两条线都是仓库打包，`main` 只同步上游仓库；删除本机打包相关描述。
 - 2026-12-16：更新三条分支的说明文档（新增本文件，修订 `README.md`、`CONTRIBUTING.md`）。
 - 2026-12-12：`main` 压缩提交历史，保留最新代码快照。

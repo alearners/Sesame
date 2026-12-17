@@ -5,13 +5,10 @@ name: Mods 构建（mods）
 #   改造线 = 本文件，先把上游同步进 mods（冲突保留 Mods 侧），产物 Mods-<ver>-<abi>.apk
 # 两条线的 versionName / versionCode 同源（上游 gradle.properties 的 appVersion + 上游 dev 提交数），
 # 所以同一轮出包只有名称与包名不同，版本号完全一致，例如 0.2.8 / 4434 两侧都是。
+# 只在手动触发时同步上游并出包：push 与定时都不打包，避免消耗 Actions 额度。
+# 需要新包时在 Actions 里选「Mods 构建（mods）」→ Run workflow。
 on:
-  push:
-    branches:
-      - mods
   workflow_dispatch:
-  schedule:
-    - cron: '0 0 */3 * *'
 
 concurrency:
   group: mods-build

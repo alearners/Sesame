@@ -16,7 +16,7 @@
 > [!NOTE]
 > **本仓库是 `Sesame-AG` 的个人改造 Fork，不是官方仓库。**
 > 分支职责、出包流程、工作流与密钥清单见 [FORK.md](FORK.md)；Issues 已关闭，详细协作边界见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-> 两条出包线都在仓库内由 GitHub Actions 打包。
+> 两条出包线都在仓库内由 GitHub Actions 打包，且只在手动触发时出包——push、tag、定时都不自动打包，定时任务只同步上游。
 
 | 分支 | 定位 | 产物 |
 | --- | --- | --- |
