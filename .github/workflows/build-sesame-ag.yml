@@ -1,8 +1,13 @@
 name: Sesame-AG 第三方构建
 run-name: 构建任务 - ${{ github.event_name }}
 on:
-  # 出包只在手动触发时执行：push（含 tag）与定时都不打包，避免消耗 Actions 额度。
-  # 定时任务只做上游同步（main / dev），不进构建 job。
+  # 远端仓库自动出包：push 到 dev 或推版本 tag、每三天定时都会构建；需要时也可手动触发。
+  # 定时先同步上游 main / dev，只有上游 dev 有新提交时才进构建，避免空跑。
+  push:
+    branches:
+      - dev
+    tags:
+      - '[0-9]*-*'
   workflow_dispatch:
   schedule:
     - cron: '0 0 */3 * *'
@@ -129,7 +134,11 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event_name == 'workflow_dispatch'
+      always() && (
+        github.event_name == 'workflow_dispatch' ||
+        github.event_name == 'push' ||
+        needs.sync-dev.outputs.dev_updated == 'true'
+      )
     outputs:
       version: ${{ steps.prepare_assets.outputs.version }}
       tag_name: ${{ steps.prepare_assets.outputs.tag_name }}
