@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aoguai.sesameag.BuildConfig
 import io.github.aoguai.sesameag.data.General
 import io.github.aoguai.sesameag.entity.UserEntity
@@ -36,6 +37,8 @@ import io.github.aoguai.sesameag.ui.compose.CommonAlertDialog
 import io.github.aoguai.sesameag.ui.screen.components.SettingsItem
 import io.github.aoguai.sesameag.ui.screen.components.SettingsSwitchItem
 import io.github.aoguai.sesameag.ui.screen.components.UserSelectionDialog
+import io.github.aoguai.sesameag.ui.screen.components.VersionUpdateDialog
+import io.github.aoguai.sesameag.update.AppUpdater
 
 private enum class AccountTarget { FRIENDS, ONCE_DAILY }
 
@@ -62,6 +65,9 @@ fun MoreContent(
     val uriHandler = LocalUriHandler.current
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var accountTarget by rememberSaveable { mutableStateOf<AccountTarget?>(null) }
+    var showVersionDialog by rememberSaveable { mutableStateOf(false) }
+    AppUpdater.init(context)
+    val autoCheckEnabled by AppUpdater.autoCheckEnabled.collectAsStateWithLifecycle()
 
     fun openForAccount(target: AccountTarget) {
         when (userList.size) {
@@ -173,9 +179,11 @@ fun MoreContent(
         }
         item {
             SettingsItem(
-                title = "版本 ${BuildConfig.VERSION_NAME}",
-                subtitle = "构建 ${BuildConfig.BUILD_DATE} ${BuildConfig.BUILD_TIME}",
+                title = "版本",
+                subtitle = "当前 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 自动检测" +
+                    if (autoCheckEnabled) "已开启" else "已关闭",
                 icon = Icons.Outlined.Info,
+                onClick = { showVersionDialog = true },
             )
         }
 
@@ -189,6 +197,13 @@ fun MoreContent(
             )
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    if (showVersionDialog) {
+        VersionUpdateDialog(
+            show = true,
+            onDismiss = { showVersionDialog = false },
+        )
     }
 
     if (showClearDialog) {
