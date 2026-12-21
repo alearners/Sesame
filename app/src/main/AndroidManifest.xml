@@ -26,8 +26,6 @@
         tools:ignore="ForegroundServicesPolicy" />
     <!-- 添加特殊用途前台服务权限 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- 应用内更新：下载新版 APK 后拉起系统安装器 -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".SesameApplication"
@@ -94,18 +92,6 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
-
-        <!-- 应用内更新：把下载到 files/update 的 APK 以 content:// 形式交给系统安装器 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:enabled="true"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
 
         <!-- 手动声明 Shizuku Provider，解决 provider is null 报错 -->
         <provider

@@ -42,7 +42,6 @@ import io.github.aoguai.sesameag.ui.permissions.PermissionHealthSnapshot
 import io.github.aoguai.sesameag.ui.permissions.PermissionPolicy
 import io.github.aoguai.sesameag.ui.permissions.PermissionRequirement
 import io.github.aoguai.sesameag.ui.permissions.PermissionStatus
-import io.github.aoguai.sesameag.update.AppUpdater
 import io.github.aoguai.sesameag.ui.screen.MainScreen
 import io.github.aoguai.sesameag.ui.navigation.LogSource
 import io.github.aoguai.sesameag.ui.theme.AppTheme
@@ -282,12 +281,6 @@ class MainActivity : ComponentActivity() {
         // 4. 同步图标状态
         val prefs = getSharedPreferences(PREFERENCES_KEY, MODE_PRIVATE)
         IconManager.syncIconState(this, prefs.getBoolean("is_icon_hidden", false))
-
-        // 4.1 版本自动检测：开关开启时启动即检查，发现新版自动下载并拉起安装
-        AppUpdater.init(this)
-        if (AppUpdater.autoCheckEnabled.value) {
-            AppUpdater.requestCheck(this, automatic = true)
-        }
 
 
         // 5. 设置 Compose 内容
