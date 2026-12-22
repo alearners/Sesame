@@ -73,10 +73,19 @@ jobs:
             echo "merged=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          MERGE_BASE="$(git merge-base HEAD "upstream/${UPSTREAM_BRANCH}")"
           git merge "upstream/${UPSTREAM_BRANCH}" --no-commit --no-ff -X ours || true
           git add -A
           git commit -m "Merge upstream/${UPSTREAM_BRANCH} into mods [skip ci]" || true
-          git push origin HEAD:mods
+          # -X ours 会保留本地文件，包括上游这次刚删掉的文件；这类残留通常就是编译失败的来源
+          # （例如上游移除旧数据迁移后，本地留着的旧实现还在调用已删除/已私有化的 API）。
+          KEPT=""
+          for f in $(git diff --diff-filter=D --name-only "${MERGE_BASE}" "upstream/${UPSTREAM_BRANCH}" || true); do
+            if [ -e "$f" ]; then KEPT="${KEPT}${f} "; fi
+          done
+          if [ -n "${KEPT}" ]; then
+            echo "::warning::上游已删除但本地仍保留（可能造成编译失败）：${KEPT}"
+          fi
           echo "merged=true" >> "$GITHUB_OUTPUT"
 
       # 步骤二：版本号与官方线同源，全部从上游取，不写死。
@@ -207,3 +216,19 @@ jobs:
           overwrite_files: true
           make_latest: false
           fail_on_unmatched_files: true
+
+      # 同步产生的 Merge 提交只在整轮构建成功后回推。
+      # 之前是合并完立刻 push，一旦合并树编译不过，坏提交就落在 mods 上，
+      # 之后每次定时任务都在同一棵坏树上重复失败（2026-12-22 那次就是如此）。
+      - name: 推送同步结果到 mods
+        if: success() && steps.sync.outputs.merged == 'true'
+        run: |
+          for i in 1 2 3; do
+            if git push origin HEAD:mods; then
+              echo "同步提交已推送到 mods"
+              exit 0
+            fi
+            echo "第 ${i} 次推送失败，5 秒后重试"
+            sleep 5
+          done
+          echo "::warning::同步提交未推送，mods 分支保持上一次可构建状态，下次运行会重新同步"
