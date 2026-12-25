@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -98,9 +99,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,6 +131,7 @@ import io.github.aoguai.sesameag.ui.screen.components.DelayedLoadingIndicator
 import io.github.aoguai.sesameag.ui.screen.components.SettingsExitDraftDialog
 import io.github.aoguai.sesameag.ui.screen.components.SettingsSaveIconButton
 import io.github.aoguai.sesameag.ui.screen.components.TimeRuleEditor
+import io.github.aoguai.sesameag.ui.viewmodel.AccountGroupUiModel
 import io.github.aoguai.sesameag.ui.viewmodel.AccountModelUiModel
 import io.github.aoguai.sesameag.ui.viewmodel.AccountSettingsUiState
 import io.github.aoguai.sesameag.ui.viewmodel.AccountSettingsViewModel
@@ -194,6 +199,7 @@ fun AccountSettingsScreen(
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
     val selectedModelCode = (modelBackStack.lastOrNull() as? AccountModelDetailRoute)?.modelCode
     var menuExpanded by rememberSaveable(userId) { mutableStateOf(false) }
+    var moduleSearchOpen by rememberSaveable(userId) { mutableStateOf(false) }
     var activeDialog by rememberSaveable(userId) { mutableStateOf<AccountDialog?>(null) }
     var pendingExportMode by rememberSaveable(userId) { mutableStateOf(SettingsTransferExportMode.SHARE) }
     var selectionModelCode by rememberSaveable(userId) { mutableStateOf<String?>(null) }
@@ -346,6 +352,15 @@ fun AccountSettingsScreen(
                             Icon(Icons.Outlined.MoreVert, contentDescription = "更多操作")
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("搜索模块") },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    moduleSearchOpen = true
+                                },
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("导入配置") },
                                 leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
@@ -503,6 +518,20 @@ fun AccountSettingsScreen(
                 }
             }
         }
+    }
+
+    if (moduleSearchOpen) {
+        ModuleSearchDialog(
+            groups = state.groups,
+            selectedModelCode = selectedModelCode,
+            onDismiss = { moduleSearchOpen = false },
+            onSelect = { code ->
+                moduleSearchOpen = false
+                // 先回到模块列表再进目标模块，避免在详情页里层层叠加返回栈。
+                while (modelBackStack.size > 1) modelBackStack.removeLastOrNull()
+                modelBackStack.add(AccountModelDetailRoute(code))
+            },
+        )
     }
 
     selectionRequest?.let { request ->
@@ -705,6 +734,126 @@ private fun ModelList(
                     ),
                 ) {
                     Text(model.name)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 账号配置里的模块检索弹窗：按模块名称 / 编号匹配（分组名也参与匹配），
+ * 点结果直接进对应模块的字段页，省去在长列表里翻找。
+ */
+@Composable
+private fun ModuleSearchDialog(
+    groups: List<AccountGroupUiModel>,
+    selectedModelCode: String?,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val entries = remember(groups) {
+        groups.flatMap { group -> group.models.map { model -> group.name to model } }
+    }
+    val keyword = query.trim()
+    val results = remember(entries, keyword) {
+        if (keyword.isEmpty()) {
+            entries
+        } else {
+            val tokens = keyword.split(' ', '\u3000').filter { it.isNotEmpty() }
+            entries.filter { (groupName, model) ->
+                val haystack = model.name + ' ' + model.code + ' ' + groupName
+                tokens.all { haystack.contains(it, ignoreCase = true) }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "搜索模块",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${results.size}/${entries.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    placeholder = { Text("输入模块名称或编号") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "清空")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                )
+                HorizontalDivider()
+                if (results.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("没有匹配的模块", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                    ) {
+                        items(results, key = { it.second.code }) { entry ->
+                            val model = entry.second
+                            ListItem(
+                                supportingContent = {
+                                    Text(
+                                        text = "${entry.first} · ${model.fields.size} 个字段",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingContent = {
+                                    if (model.code == selectedModelCode) {
+                                        Text("当前", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                modifier = Modifier.clickable { onSelect(model.code) },
+                            ) {
+                                Text(
+                                    text = model.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
