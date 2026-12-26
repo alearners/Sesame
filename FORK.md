@@ -50,12 +50,12 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 ### 3.1 触发条件
 
-**自动出包**：push 到对应分支（`mods` / `dev`）或每三天定时都会出包；需要时也可以在 Actions 里手动触发。本地只做同步与修改推送，不在本机打包，也不设本地自动打包。
+**官方线自动出包**：push 到 `dev` 或每三天定时出包；需要时也可以在 Actions 里手动触发。**`mods` 线不自动出包**：该分支只用于上游功能改造的实现与测试，push 和定时都不触发构建，需要安装包时去 Actions 手动 Run workflow。本地只做同步与修改推送，不在本机打包，也不设本地自动打包。
 
 | 工作流 | 文件 | 触发 | 说明 |
 | --- | --- | --- | --- |
-| Mods 构建（mods） | `build-mods.yml` | push 到 `mods`、手动、`cron 0 0 */3 * *` | 单 job，13 步；每次运行先同步上游再出包 |
-| Sesame-AG 第三方构建 | `build-sesame-ag.yml` | push 到 `dev`、push tag `[0-9]*-*`、手动、同一 `cron` | 5 个 job |
+| Mods 构建（mods） | `build-mods.yml` | 仅手动 `workflow_dispatch` | 单 job，13 步；运行后先同步上游再出包 |
+| Sesame-AG 第三方构建 | `build-sesame-ag.yml` | push 到 `dev`、push tag `[0-9]*-*`、手动、`cron 0 0 */3 * *` | 5 个 job |
 | Release Build | `android.yml` | 仅手动 `workflow_dispatch` | 上游原版发布线；需要 `ANDROID_*` 等密钥，本仓没有，tag 触发已关闭 |
 | Pull Request Check | `pull_request_check.yml` | PR opened / synchronize / reopened / ready_for_review，`branches: "**"` | 只做编译校验，不引用 secret |
 | Issue Intake | `add_labels.yml` | issues / issue_comment 事件 | 本仓 Issues 已关闭，实际不会触发 |
@@ -63,7 +63,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 `cron` 走 UTC，`0 0 */3 * *` 即北京时间每三天 08:00 一轮。定时运行时先跑 `sync-dev` / `sync-main` 同步上游，`build-and-release` 只在 `needs.sync-dev.outputs.dev_updated == 'true'` 时进构建；上游没新提交就不出包，只发一封「无更新」邮件。
 
-`mods` 分支的上游同步绑定在出包里，每次运行（push / 定时 / 手动）都会先并入上游再构建。
+`mods` 分支的上游同步绑定在出包里：手动触发时会先并入上游再构建，随后把同步提交回推 `mods`。
 
 ### 3.2 改造线（`mods`）的 13 个步骤
 
@@ -95,7 +95,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 
 ## 4. 打包方式与产物
 
-两条线都是仓库打包，出包动作全部在仓库的 GitHub Actions 里完成：push 到对应分支或每三天定时自动出包，需要时手动触发兜底。本机只同步与修改代码，不打包、不设本地自动打包。
+两条线都是仓库打包，出包动作全部在仓库的 GitHub Actions 里完成：官方线（`dev`）push 或每三天定时自动出包，改造线（`mods`）只在手动 Run workflow 时出包。本机只同步与修改代码，不打包、不设本地自动打包。
 
 - 改造线：`build-mods.yml` 直接构建 `mods` 分支检出后的代码（上游 + 改造），产物 `Mods-<ver>-<abi>.apk`，Release tag `mods-<ver>`，同名 Release 覆盖发布。
 - 官方线：`build-sesame-ag.yml` 先合并上游，再强制切到上游原始提交构建，产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>`，并清理旧版本只保留最近 3 个。

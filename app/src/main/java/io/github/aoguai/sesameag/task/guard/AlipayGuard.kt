@@ -1,5 +1,6 @@
 package io.github.aoguai.sesameag.task.guard
 
+import io.github.aoguai.sesameag.model.BaseModel
 import io.github.aoguai.sesameag.model.Model
 import io.github.aoguai.sesameag.model.ModelFields
 import io.github.aoguai.sesameag.model.ModelGroup
@@ -8,10 +9,10 @@ import io.github.aoguai.sesameag.model.modelFieldExt.IntegerModelField
 import io.github.aoguai.sesameag.model.withDesc
 
 /**
- * 进程守护模块（仅 mods 构建线）。
+ * 进程守护模块。
  *
  * 负责失活检测与进程重启的开关与节奏配置，实际检测与重启由 [io.github.aoguai.sesameag.guard]
- * 包内的调度器在模块进程中执行。
+ * 包内的调度器在模块进程中执行。默认关闭，开关说明见 [enableFieldDesc]。
  */
 class AlipayGuard : Model() {
 
@@ -20,6 +21,28 @@ class AlipayGuard : Model() {
     override fun getGroup(): ModelGroup = ModelGroup.GUARD
 
     override fun getIcon(): String = "svg/group/other.svg"
+
+    /** 开关显示为「开启进程守护」，与界面文案保持一致 */
+    override val enableFieldName: String
+        get() = "开启进程守护"
+
+    /**
+     * 开关下的功能与操作说明。
+     *
+     * 这里交代三件事：守护做什么（探测 + 重启 + 可选定时重启）、开启前要满足什么、
+     * 什么时候守护会主动让路，避免用户开了开关却因为缺权限或与上游调度打对撞而误判「不生效」。
+     */
+    override val enableFieldDesc: String
+        get() = """
+        开启后由模块进程在后台定时探测支付宝的 Hook 是否还有响应：连续 3 次无响应即结束并重新拉起进程（是否先结束进程由下方「重启前先结束进程」决定）；也可以按固定周期主动重启，规避长时间运行后的异常。已持久化的任务进度会继续，不会从头重跑流程。
+
+        操作要点：
+        1. 开启后会出现「进程守护中」常驻通知，并尽量保持模块进程存活，请不要清理本应用后台；
+        2. 请在系统设置里给本应用自启动 / 后台运行权限并加入电池优化白名单，否则熄屏后检查用的闹钟可能被系统吞掉；
+        3. 后台拉起目标应用需要「${BaseModel.allowPersistentForegroundLaunch.name}」保持开启，或给本应用 Root / Shizuku 授权；两者都不满足时守护只报警不重启；
+        4. 定时任务正在执行时守护会让路，本轮不重启；恢复备份期间同样暂停重启，避免把恢复中的进程打断；
+        5. 手动验证：在「手动任务」里执行一次守护检查，结果会写进「守护」日志。
+        """.trimIndent()
 
     override fun getFields(): ModelFields {
         val modelFields = ModelFields()
