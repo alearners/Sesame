@@ -182,7 +182,7 @@ jobs:
             echo "❌ 仍是 debug 签名，未使用正式签名"
             exit 1
           fi
-          [ "${ACTUAL_PKG}" = "io.github.aoguai.sesameag" ] || { echo "❌ 包名不是 io.github.aoguai.sesameag"; exit 1; }
+          [ "${ACTUAL_PKG}" = "com.mods" ] || { echo "❌ 包名不是 com.mods"; exit 1; }
           [ "${ACTUAL_VER}" = "${VERSION}" ] || { echo "❌ versionName 期望 ${VERSION}，实际 ${ACTUAL_VER}"; exit 1; }
           [ "${ACTUAL_CODE}" = "${EXPECT_CODE}" ] || { echo "❌ versionCode 期望 ${EXPECT_CODE}，实际 ${ACTUAL_CODE}"; exit 1; }
 
@@ -203,11 +203,9 @@ jobs:
             - 版本：${{ steps.upstream.outputs.version }}，versionCode ${{ steps.upstream.outputs.build_no }}
             - 官方版对应：Sesame-AG ${{ steps.upstream.outputs.version }}，版本号完全一致
             - 上游提交：${{ steps.upstream.outputs.sha }}
-            - 包名：io.github.aoguai.sesameag（与官方版同名，签名不同，不能共存）
+            - 包名：com.mods，可与官方包共存
             - 签名：与官方线同一把 release keystore（非 debug）
-            - **升级路径（固定）**：若机器上装过 `com.mods` 旧包，必须先卸载它（或先关闭其「进程守护」），
-              再安装本包，然后手动重新打开「进程守护」——配置与守护运行态不跨包迁移
-            - 本包与官方版同包名不同签名，无法覆盖安装官方包；装官方版需先卸载本包
+            - 从旧 debug 签名版本升级需先卸载一次
           files: |
             app/build/outputs/apk/mods/*.apk
             app/build/outputs/apk/mods/SHA256SUMS

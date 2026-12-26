@@ -29,9 +29,9 @@ class GuardKeepAliveService : Service() {
 
     companion object {
         private const val TAG = "GuardKeepAliveService"
-        private const val CHANNEL_ID = "sesame_guard_keepalive"
-        private const val LEGACY_CHANNEL_ID = "mods_guard_keepalive"
-        private const val CHANNEL_NAME = "Sesame-AG 常驻服务"
+        private const val CHANNEL_ID = "mods_guard_keepalive"
+        private const val LEGACY_CHANNEL_ID = "sesame_guard_keepalive"
+        private const val CHANNEL_NAME = "Mods 常驻服务"
         private const val NOTIFICATION_ID = 1002
 
         /** 启动常驻服务；前台限制或通知权限缺失等场景下静默失败，不打断调用方。 */
@@ -105,7 +105,7 @@ class GuardKeepAliveService : Service() {
     }
 
     private fun buildNotification() = NotificationCompat.Builder(this, CHANNEL_ID)
-        .setContentTitle("Sesame-AG 守护中")
+        .setContentTitle("Mods 守护中")
         .setContentText("进程守护常驻运行，请勿清理后台")
         .setSmallIcon(R.drawable.ic_notification_small)
         .setContentIntent(openAppIntent())

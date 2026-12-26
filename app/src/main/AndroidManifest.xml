@@ -52,7 +52,7 @@
 
         <!-- for-hide-icon -->
         <activity-alias
-            android:name=".ui.MainActivityAlias"
+            android:name="${applicationId}.ui.MainActivityAlias"
             android:enabled="true"
             android:exported="true"
             android:targetActivity="io.github.aoguai.sesameag.ui.MainActivity">

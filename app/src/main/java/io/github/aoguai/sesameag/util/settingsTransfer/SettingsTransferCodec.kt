@@ -17,6 +17,10 @@ object SettingsTransferCodec {
     private const val TAG = "SettingsTransferCodec"
     const val SCHEMA_VERSION = 1
 
+    /** 账号指纹盐值（改名后统一用 mods 前缀；旧值只用于校验改名前导出的备份包） */
+    private const val FINGERPRINT_SALT = "mods"
+    private const val LEGACY_FINGERPRINT_SALT = "sesame-ag"
+
     fun encodePackage(settingsPackage: SettingsTransferPackageV1): String {
         return JsonUtil.copyMapper()
             .apply { setDefaultPropertyInclusion(JsonInclude.Include.ALWAYS) }
@@ -77,13 +81,18 @@ object SettingsTransferCodec {
         }
     }
 
-    fun fingerprintUser(userId: String?): String? {
+    fun fingerprintUser(userId: String?): String? = fingerprintUser(userId, FINGERPRINT_SALT)
+
+    /** 旧盐值算出的指纹，仅用于兼容改名之前导出的备份包。 */
+    fun legacyFingerprintUser(userId: String?): String? = fingerprintUser(userId, LEGACY_FINGERPRINT_SALT)
+
+    private fun fingerprintUser(userId: String?, salt: String): String? {
         val safeUserId = userId?.trim().orEmpty()
         if (safeUserId.isEmpty()) {
             return null
         }
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("sesame-ag:$safeUserId".toByteArray(Charsets.UTF_8))
+            .digest("$salt:$safeUserId".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }.take(16)
     }
 

@@ -128,7 +128,7 @@ object Files {
             get() = failedPaths.isEmpty()
     }
 
-    const val CONFIG_DIR_NAME = "sesame-AG"
+    const val CONFIG_DIR_NAME = "mods"
 
     @JvmField val MAIN_DIR: File = StoreFile.root
     @JvmField val CONFIG_DIR: File = StoreFile(StoreFile.root, "config")

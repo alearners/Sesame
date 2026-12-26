@@ -11,7 +11,7 @@ import io.github.aoguai.sesameag.util.Log
  *
  * 合并策略：
  * - 复用现有 `RequestManager.requestString()` 作为唯一 RPC 出口（与 RpcDebug/DebugRpc 同源）
- * - 请求内容来自配置文件：`Android/media/.../sesame-AG/rpcRequest.json`（与「RPC 调试」同一份 JSON）
+ * - 请求内容来自配置文件：模块主目录下的 `rpcRequest.json`（与「RPC 调试」同一份 JSON）
  * - 执行频率由每条 RPC 自身字段控制：`scheduleEnabled` + `dailyCount`
  * - 计数落地在 Status.intFlagMap，自动按天重置
  *
