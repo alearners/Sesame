@@ -92,6 +92,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -200,6 +201,8 @@ fun AccountSettingsScreen(
     val selectedModelCode = (modelBackStack.lastOrNull() as? AccountModelDetailRoute)?.modelCode
     var menuExpanded by rememberSaveable(userId) { mutableStateOf(false) }
     var moduleSearchOpen by rememberSaveable(userId) { mutableStateOf(false) }
+    var searchJumpField by remember { mutableStateOf<FieldKey?>(null) }
+    var searchJumpStamp by remember { mutableIntStateOf(0) }
     var activeDialog by rememberSaveable(userId) { mutableStateOf<AccountDialog?>(null) }
     var pendingExportMode by rememberSaveable(userId) { mutableStateOf(SettingsTransferExportMode.SHARE) }
     var selectionModelCode by rememberSaveable(userId) { mutableStateOf<String?>(null) }
@@ -221,9 +224,6 @@ fun AccountSettingsScreen(
         !currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
             WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND
         )
-    LaunchedEffect(selectedModelCode) {
-        modelFieldsState.scrollToItem(0)
-    }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -353,7 +353,7 @@ fun AccountSettingsScreen(
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("搜索模块") },
+                                text = { Text("搜索") },
                                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -509,6 +509,9 @@ fun AccountSettingsScreen(
                                             activeDialog = AccountDialog.CLEAR_FIELD_TODAY_FLAGS
                                         },
                                         onMessage = { localMessage = it },
+                                        scrollTargetKey = searchJumpField,
+                                        scrollTargetStamp = searchJumpStamp,
+                                        onScrollTargetConsumed = { searchJumpField = null },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -521,15 +524,23 @@ fun AccountSettingsScreen(
     }
 
     if (moduleSearchOpen) {
-        ModuleSearchDialog(
+        AccountSearchDialog(
             groups = state.groups,
             selectedModelCode = selectedModelCode,
             onDismiss = { moduleSearchOpen = false },
-            onSelect = { code ->
+            onOpenModule = { code ->
                 moduleSearchOpen = false
+                searchJumpField = null
                 // 先回到模块列表再进目标模块，避免在详情页里层层叠加返回栈。
                 while (modelBackStack.size > 1) modelBackStack.removeLastOrNull()
                 modelBackStack.add(AccountModelDetailRoute(code))
+            },
+            onOpenField = { key ->
+                moduleSearchOpen = false
+                searchJumpField = key
+                searchJumpStamp += 1
+                while (modelBackStack.size > 1) modelBackStack.removeLastOrNull()
+                modelBackStack.add(AccountModelDetailRoute(key.modelCode))
             },
         )
     }
@@ -741,33 +752,51 @@ private fun ModelList(
 }
 
 /**
- * 账号配置里的模块检索弹窗：按模块名称 / 编号匹配（分组名也参与匹配），
- * 点结果直接进对应模块的字段页，省去在长列表里翻找。
+ * 账号配置里的检索弹窗：既匹配大模块（名称 / 编号 / 分组），
+ * 也匹配模块内的具体功能项（功能名称、说明、所属模块）。
+ * 点模块结果进模块页；点功能结果进对应模块并滚动到该功能。
  */
 @Composable
-private fun ModuleSearchDialog(
+private fun AccountSearchDialog(
     groups: List<AccountGroupUiModel>,
     selectedModelCode: String?,
     onDismiss: () -> Unit,
-    onSelect: (String) -> Unit,
+    onOpenModule: (String) -> Unit,
+    onOpenField: (FieldKey) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
-    val entries = remember(groups) {
-        groups.flatMap { group -> group.models.map { model -> group.name to model } }
+    val moduleHits = remember(groups) {
+        groups.flatMap { group -> group.models.map { AccountSearchHit.ModuleHit(group.name, it) } }
     }
-    val keyword = query.trim()
-    val results = remember(entries, keyword) {
-        if (keyword.isEmpty()) {
-            entries
-        } else {
-            val tokens = keyword.split(' ', '\u3000').filter { it.isNotEmpty() }
-            entries.filter { (groupName, model) ->
-                val haystack = model.name + ' ' + model.code + ' ' + groupName
-                tokens.all { haystack.contains(it, ignoreCase = true) }
+    val fieldHits = remember(groups) {
+        groups.flatMap { group ->
+            group.models.flatMap { model ->
+                model.fields.map { AccountSearchHit.FieldHit(group.name, model, it) }
             }
         }
     }
+    val keyword = query.trim()
+    val hits = remember(moduleHits, fieldHits, keyword) {
+        if (keyword.isEmpty()) {
+            // 空关键词只列大模块，避免一上来铺开全部功能项。
+            moduleHits
+        } else {
+            val tokens = keyword.split(' ', '\u3000').filter { it.isNotEmpty() }
+            fun matches(text: String) = tokens.all { text.contains(it, ignoreCase = true) }
+            val modules = moduleHits.filter { hit ->
+                matches("${hit.model.name} ${hit.model.code} ${hit.groupName}")
+            }
+            val fields = fieldHits.filter { hit ->
+                matches(
+                    "${hit.field.name} ${hit.field.desc} ${hit.model.name} " +
+                        "${hit.field.key.fieldCode} ${hit.groupName}"
+                )
+            }
+            modules + fields
+        }
+    }
+    val total = if (keyword.isEmpty()) moduleHits.size else moduleHits.size + fieldHits.size
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
@@ -785,12 +814,12 @@ private fun ModuleSearchDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "搜索模块",
+                        text = "搜索",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "${results.size}/${entries.size}",
+                        text = "${hits.size}/$total",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -801,7 +830,7 @@ private fun ModuleSearchDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
-                    placeholder = { Text("输入模块名称或编号") },
+                    placeholder = { Text("搜索模块或模块内的功能") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -814,14 +843,14 @@ private fun ModuleSearchDialog(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 )
                 HorizontalDivider()
-                if (results.isEmpty()) {
+                if (hits.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 32.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("没有匹配的模块", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("没有匹配的结果", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
                     LazyColumn(
@@ -829,28 +858,67 @@ private fun ModuleSearchDialog(
                             .fillMaxWidth()
                             .weight(1f, fill = false),
                     ) {
-                        items(results, key = { it.second.code }) { entry ->
-                            val model = entry.second
-                            ListItem(
-                                supportingContent = {
+                        items(
+                            items = hits,
+                            key = { hit ->
+                                when (hit) {
+                                    is AccountSearchHit.ModuleHit -> "m:${hit.model.code}"
+                                    is AccountSearchHit.FieldHit ->
+                                        "f:${hit.field.key.modelCode}:${hit.field.key.fieldCode}"
+                                }
+                            },
+                        ) { hit ->
+                            when (hit) {
+                                is AccountSearchHit.ModuleHit -> ListItem(
+                                    supportingContent = {
+                                        Text(
+                                            text = "${hit.groupName} · ${hit.model.fields.size} 个功能",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        if (hit.model.code == selectedModelCode) {
+                                            Text("当前", color = MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            Text(
+                                                text = "模块",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.clickable { onOpenModule(hit.model.code) },
+                                ) {
                                     Text(
-                                        text = "${entry.first} · ${model.fields.size} 个字段",
+                                        text = hit.model.name,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                },
-                                trailingContent = {
-                                    if (model.code == selectedModelCode) {
-                                        Text("当前", color = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                modifier = Modifier.clickable { onSelect(model.code) },
-                            ) {
-                                Text(
-                                    text = model.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                }
+                                is AccountSearchHit.FieldHit -> ListItem(
+                                    supportingContent = {
+                                        Text(
+                                            text = "${hit.groupName} · ${hit.model.name}",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Text(
+                                            text = "功能",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    modifier = Modifier.clickable { onOpenField(hit.field.key) },
+                                ) {
+                                    Text(
+                                        text = hit.field.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -858,6 +926,22 @@ private fun ModuleSearchDialog(
             }
         }
     }
+}
+
+private sealed interface AccountSearchHit {
+    val groupName: String
+    val model: AccountModelUiModel
+
+    data class ModuleHit(
+        override val groupName: String,
+        override val model: AccountModelUiModel,
+    ) : AccountSearchHit
+
+    data class FieldHit(
+        override val groupName: String,
+        override val model: AccountModelUiModel,
+        val field: FieldEditorUiModel,
+    ) : AccountSearchHit
 }
 
 @Composable
@@ -871,9 +955,25 @@ private fun ModelFields(
     onClearAudit: (FieldKey) -> Unit,
     onClearTodayFlags: (FieldKey) -> Unit,
     onMessage: (String) -> Unit,
+    scrollTargetKey: FieldKey?,
+    scrollTargetStamp: Int,
+    onScrollTargetConsumed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    // 从搜索跳进来时滚到目标功能，否则回到模块顶部；
+    // stamp 用于同一模块内连续搜索同一功能时也能重新触发。
+    LaunchedEffect(model.code, scrollTargetStamp) {
+        val index = scrollTargetKey?.let { target ->
+            model.fields.indexOfFirst { it.key == target }
+        } ?: -1
+        if (index >= 0) {
+            listState.scrollToItem(index + 1)
+            onScrollTargetConsumed()
+        } else {
+            listState.scrollToItem(0)
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
