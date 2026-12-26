@@ -59,9 +59,7 @@ object SettingsTransferImporter {
         val canApplyPrivate = privatePayloadPresent &&
             packageV1.exportMode == SettingsTransferExportMode.BACKUP &&
             safeTargetUserId.isNotEmpty() &&
-            (packageV1.sourceAccountFingerprint == SettingsTransferCodec.fingerprintUser(safeTargetUserId) ||
-                packageV1.sourceAccountFingerprint ==
-                SettingsTransferCodec.legacyFingerprintUser(safeTargetUserId))
+            packageV1.sourceAccountFingerprint == SettingsTransferCodec.fingerprintUser(safeTargetUserId)
         return ResolvedSettingsImport(
             format = SettingsTransferSourceFormat.PACKAGE_V1,
             exportMode = packageV1.exportMode,

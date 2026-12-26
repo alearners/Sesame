@@ -2,9 +2,13 @@ package io.github.aoguai.sesameag.guard
 
 import android.content.Context
 import io.github.aoguai.sesameag.data.General
+import io.github.aoguai.sesameag.hook.AccountSessionCoordinator
 import io.github.aoguai.sesameag.hook.HookReadyChecker
+import io.github.aoguai.sesameag.hook.keepalive.PersistentLaunchPolicy
+import io.github.aoguai.sesameag.hook.keepalive.SystemWakeScheduler
 import io.github.aoguai.sesameag.util.CommandUtil
 import io.github.aoguai.sesameag.util.Log
+import io.github.aoguai.sesameag.util.maps.UserMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -13,9 +17,9 @@ import kotlinx.coroutines.withContext
 /**
  * 进程的失活检测与重启。
  *
- * 失活判定复用好友中心的 Hook 就绪探测：向目标应用发送 HOOK_READY 广播，若在规定时间内没有回包，
- * 说明 Hook 侧已不存在或不可用，即视为失活。重启行为仅为「结束进程 + 重新拉起」，
- * 已持久化的任务进度与调度计划由后续流程自行接续，不重新开始整个流程。
+ * 失活判定复用上游统一的目标就绪探测 [HookReadyChecker]（向目标应用发 HOOK_READY 广播），
+ * 拉起复用上游唯一的拉起实现 [SystemWakeScheduler.launchTargetApp]。本类只保留守护自己的业务判断：
+ * 失活阈值、观察期、维护窗口与「是否允许前台拉起」的前置校验。
  */
 object AlipayProcessGuard {
     private const val TAG = "AlipayProcessGuard"
@@ -109,7 +113,7 @@ object AlipayProcessGuard {
     /**
      * 带重试的存活判定。
      *
-     * 判定顺序改为「先看进程、再看 Hook」：pidof 查不到进程才是真失活；进程在、Hook 广播只是
+     * 判定顺序为「先看进程、再看 Hook」：pidof 查不到进程才是真失活；进程在、Hook 广播只是
      * 没回包（后台冻结 / 广播被延迟）时按存活处理，避免刚就绪又被判死导致反复重启。
      */
     @JvmStatic
@@ -159,6 +163,23 @@ object AlipayProcessGuard {
     }
 
     /**
+     * 重启的前置条件：维护窗口内不动手，基础设置不允许前台拉起时也不动手。
+     *
+     * @return null 表示允许，否则返回拒绝原因（写入守护日志）
+     */
+    @JvmStatic
+    fun restartBlockedReason(context: Context): String? {
+        if (GuardMaintenance.active(context)) {
+            return "处于维护窗口（${GuardMaintenance.reason(context)}）"
+        }
+        val userId = AccountSessionCoordinator.currentUserId() ?: UserMap.currentUid
+        if (!PersistentLaunchPolicy.isForegroundLaunchEnabled(userId)) {
+            return "基础设置未允许「系统调度前台拉起目标应用」或当前账号不可执行"
+        }
+        return null
+    }
+
+    /**
      * 结束进程并重新拉起，随后立即返回（不阻塞等待 Hook 就绪）。
      *
      * @param reason 触发原因，写入守护日志用于区分「失活重启」与「定时重启」
@@ -171,6 +192,11 @@ object AlipayProcessGuard {
         reason: String,
         forceStop: Boolean = true,
     ): Boolean = withContext(Dispatchers.IO) {
+        val blocked = restartBlockedReason(context)
+        if (blocked != null) {
+            Log.keepalive(TAG, "跳过重启（$blocked）：$reason")
+            return@withContext false
+        }
         val now = System.currentTimeMillis()
 
         Log.keepalive(TAG, "检测到进程异常，开始重启：$reason")
@@ -199,16 +225,12 @@ object AlipayProcessGuard {
 
         delay(FORCE_STOP_SETTLE_MS)
 
-        val startResult = try {
-            CommandUtil.executeCommand(context, buildStartCommand(context))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "拉起进程失败", t)
-            null
-        }
-        if (startResult == null) {
-            Log.keepaliveError(TAG, "拉起进程失败：命令通道不可用", null)
+        // 拉起统一走上游 SystemWakeScheduler.launchTargetApp，与持久调度的定向启动同一份实现。
+        val launched = runCatching { SystemWakeScheduler.launchTargetApp(context) }
+            .onFailure { Log.printStackTrace(TAG, "拉起进程失败", it) }
+            .getOrDefault(false)
+        if (!launched) {
+            Log.keepaliveError(TAG, "拉起进程失败：命令通道不可用或找不到启动组件", null)
             return@withContext false
         }
         Log.keepalive(TAG, "已下发拉起命令（累计重启 ${restartCount(context)} 次），就绪由下一次检查确认，不在此阻塞等待")
@@ -216,16 +238,5 @@ object AlipayProcessGuard {
         // 是否真正恢复由下一次定时检查（isAliveWithRetry）确认，观察期内不会重复重启。
         resetFailStreak(context)
         true
-    }
-
-    private fun buildStartCommand(context: Context): String {
-        val component = runCatching {
-            context.packageManager.getLaunchIntentForPackage(General.PACKAGE_NAME)
-                ?.resolveActivity(context.packageManager)
-                ?.flattenToString()
-        }.getOrNull() ?: "${General.PACKAGE_NAME}/${General.CURRENT_USING_ACTIVITY}"
-        val userId = android.os.Process.myUserHandle().hashCode()
-        return "/system/bin/am start --user $userId -n $component " +
-            "-a android.intent.action.MAIN -f 268435456"
     }
 }

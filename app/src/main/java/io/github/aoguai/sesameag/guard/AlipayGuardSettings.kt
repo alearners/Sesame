@@ -101,11 +101,23 @@ object AlipayGuardSettings {
             .commit()
     }
 
+    /**
+     * 仅在生效值真的变化时落盘。
+     *
+     * 每轮失活检查都会读取模型；若无脑回写，默认 30 秒一次 commit 会把 SharedPreferences
+     * 当成高频写通道。配置的唯一真相是模型，prefs 只是冷启动时的缓存。
+     */
+    @JvmStatic
+    fun persistIfChanged(context: Context, config: AlipayGuardConfig) {
+        if (persisted(context) == config) return
+        persist(context, config)
+    }
+
     /** 优先使用当前模型值，模型不可用时保留上次生效值。 */
     @JvmStatic
     fun resolve(context: Context): AlipayGuardConfig {
         val fromConfig = readFromConfig() ?: return persisted(context)
-        persist(context, fromConfig)
+        persistIfChanged(context, fromConfig)
         return fromConfig
     }
 

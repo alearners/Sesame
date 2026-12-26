@@ -54,7 +54,7 @@ android {
     }
     defaultConfig {
         vectorDrawables.useSupportLibrary = true
-        applicationId = "com.mods"
+        applicationId = "io.github.aoguai.sesameag"
         minSdk = 29
         targetSdk = 36
 

@@ -5,7 +5,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.aoguai.sesameag.hook.keepalive.PersistentScheduleRegistry
+import io.github.aoguai.sesameag.hook.keepalive.PersistentScheduleState
 import io.github.aoguai.sesameag.util.Log
+import io.github.aoguai.sesameag.util.Notify
 import io.github.aoguai.sesameag.util.PermissionUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -14,8 +17,9 @@ import kotlinx.coroutines.withContext
 /**
  * 进程守护的后台调度。
  *
- * 使用系统闹钟单向续排：每次触发完成一次失活探测（以及到期的定时重启）后重新排下一次，
- * 因此模块进程被回收或设备重启后仍可由 [AlipayGuardReceiver] 与开机广播恢复。
+ * 使用系统闹钟单向续排：每次触发完成一次失活探测（以及到期的定时重启）后重新排下一次。
+ * 开机 / 时间变更 / 换包后的恢复不另设入口，统一由上游 [io.github.aoguai.sesameag.hook.keepalive.ScheduleReconcileReceiver]
+ * 调 [ensureScheduled] 完成；进程冷启动则由 [io.github.aoguai.sesameag.SesameApplication] 调同一个入口。
  */
 object AlipayGuardScheduler {
     private const val TAG = "AlipayGuardScheduler"
@@ -54,7 +58,7 @@ object AlipayGuardScheduler {
      */
     @JvmStatic
     fun applyConfig(context: Context, config: AlipayGuardConfig) {
-        AlipayGuardSettings.persist(context, config)
+        AlipayGuardSettings.persistIfChanged(context, config)
         resetFailStreakIfDisabled(context, config)
         // 守护开启时同步拉起常驻前台服务：MIUI / HyperOS 会冻结普通后台进程，
         // 只靠闹钟唤醒不可靠，必须先把进程抬到前台优先级。
@@ -90,7 +94,7 @@ object AlipayGuardScheduler {
         }
     }
 
-    /** 进程启动或开机后恢复调度，只依赖已持久化的生效值。 */
+    /** 进程启动、开机或换包后恢复调度，只依赖已持久化的生效值。 */
     @JvmStatic
     fun ensureScheduled(context: Context) {
         val config = AlipayGuardSettings.persisted(context)
@@ -121,6 +125,22 @@ object AlipayGuardScheduler {
         }
     }
 
+    /**
+     * 目标侧是否正在执行任务（定时调度或模块任务）。
+     *
+     * 主动重启会让执行中的任务中途失败，因此定时重启必须让路；失活重启不吃这个判断——
+     * 进程都判死了，残留的 RUNNING 记录只可能是上次崩溃遗留。
+     */
+    private fun executionInProgress(): String? {
+        val rows = runCatching { PersistentScheduleRegistry.listFresh() }.getOrNull().orEmpty()
+        rows.firstOrNull { it.state == PersistentScheduleState.RUNNING }
+            ?.let { return "定时任务执行中[${it.name.ifBlank { it.id }}]" }
+        rows.firstOrNull { it.state == PersistentScheduleState.QUEUED }
+            ?.let { return "定时任务待执行[${it.name.ifBlank { it.id }}]" }
+        if (Notify.hasRunningTasks()) return "模块任务执行中"
+        return null
+    }
+
     /** 单次检查：失活则重启；到达定时重启周期则主动重启；结束后续排。 */
     @JvmStatic
     suspend fun runCheck(context: Context) = withContext(Dispatchers.IO) {
@@ -130,6 +150,11 @@ object AlipayGuardScheduler {
             return@withContext
         }
         try {
+            // 维护窗口（如备份恢复）优先于一切动作：不做探测，也不重启。
+            if (GuardMaintenance.active(context)) {
+                Log.keepalive(TAG, "处于维护窗口（${GuardMaintenance.reason(context)}），本轮跳过")
+                return@withContext
+            }
             // 执行条件优先于一切动作：不满足时只记录跳过，不做探测也不重启。
             val unmet = GuardConditions.unmetReason(context, config)
             if (unmet != null) {
@@ -142,14 +167,19 @@ object AlipayGuardScheduler {
                 AlipayProcessGuard.resetFailStreak(context)
                 val dueForPeriodic = config.periodicRestart &&
                     now - AlipayProcessGuard.lastRestartAt(context) >= config.periodicRestartMs
-                if (dueForPeriodic) {
-                    AlipayProcessGuard.restart(
-                        context,
-                        "到达定时重启周期（${config.periodicRestartMinutes} 分钟）",
-                        forceStop = config.forceStopBeforeRestart,
-                    )
-                } else {
+                if (!dueForPeriodic) {
                     Log.keepalive(TAG, "进程 Hook 正常")
+                } else {
+                    val busy = executionInProgress()
+                    if (busy != null) {
+                        Log.keepalive(TAG, "到达定时重启周期，但$busy，本轮让路")
+                    } else {
+                        AlipayProcessGuard.restart(
+                            context,
+                            "到达定时重启周期（${config.periodicRestartMinutes} 分钟）",
+                            forceStop = config.forceStopBeforeRestart,
+                        )
+                    }
                 }
             } else {
                 val streak = AlipayProcessGuard.bumpFailStreak(context)

@@ -11,10 +11,24 @@
 
 | 出包线 | 分支 | 打包什么 | 包名 | 产物命名 |
 | --- | --- | --- | --- | --- |
-| 改造线（改造仓库打包） | `mods` | 本仓 `mods` 分支的代码：先并入上游，冲突保留改造侧 | `com.mods` | `Mods-<ver>-<abi>.apk` |
+| 改造线（改造仓库打包） | `mods` | 本仓 `mods` 分支的代码：先并入上游，冲突保留改造侧 | `io.github.aoguai.sesameag`（与官方版同名） | `Mods-<ver>-<abi>.apk` |
 | 官方线（遵循上游更新打包） | `dev` | 上游 `dev` 的最新原始提交，不改一行代码 | `io.github.aoguai.sesameag` | `Sesame-AG-<ver>-<abi>.apk` |
 
-两条线的 versionName / versionCode 同源，同一轮出包版本号完全一致（例如 `0.2.9` / `4447`），因此两个包可以同时安装在同一台设备上，互不覆盖。
+两条线的 versionName / versionCode 同源，同一轮出包版本号完全一致（例如 `0.2.9` / `4461`）。
+
+> 2026-12-26 起改造线包名从 `com.mods` 恢复为 `io.github.aoguai.sesameag`：改名带来的通知渠道清理、偏好文件迁移等问题全部撤销，改造线与上游同包名、同一把 release keystore。代价是**改造包与官方包不能共存**，两者互装都必须先卸载。
+
+### 1.1 升级路径（固定，不再变动）
+
+从 `com.mods` 旧包迁到同包名改造包的顺序是写死的：
+
+1. 备份需要的账号配置（设置 → 导出）；
+2. **卸载 `com.mods` 旧包**；不想卸载则先进入其「账号设置 → 进程守护」把开关关掉并等常驻通知消失；
+3. 安装新的 `Mods-<ver>-<abi>.apk`；
+4. 打开应用，重新开启「进程守护」（配置与守护运行态（上次重启时刻 / 连续失败轮数）不跨包迁移，开关会回到关闭）；
+5. 需要的话导入第 1 步的配置备份。
+
+为什么不自动迁移：SharedPreferences、私有存储与 `config` 目录都挂在包名下，`com.mods` 与 `io.github.aoguai.sesameag` 是两个数据目录，应用无权读取对方；旧包的「进程守护」如果还在跑，会和新的守护互相 force-stop 同一个目标进程，表现为支付宝反复重启。
 
 ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个 Release 附 `SHA256SUMS`。
 
@@ -67,7 +81,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 12. 上传产物
 13. 发布 Mods Release
 
-关键约束：第 6 步的版本号取上游 `gradle.properties` 的 `appVersion` 与上游提交数，不取本仓 HEAD（本仓含 Merge 提交，会偏大）；第 11 步强制校验包名为 `com.mods`、版本号与构建号匹配、证书不得是 debug 签名，任一项不符直接失败。
+关键约束：第 6 步的版本号取上游 `gradle.properties` 的 `appVersion` 与上游提交数，不取本仓 HEAD（本仓含 Merge 提交，会偏大）；第 11 步强制校验包名为 `io.github.aoguai.sesameag`、版本号与构建号匹配、证书不得是 debug 签名，任一项不符直接失败。
 
 ### 3.3 官方线（`dev`）的 5 个 job
 
@@ -86,7 +100,7 @@ ABI 覆盖 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`、`universal`，每个
 - 改造线：`build-mods.yml` 直接构建 `mods` 分支检出后的代码（上游 + 改造），产物 `Mods-<ver>-<abi>.apk`，Release tag `mods-<ver>`，同名 Release 覆盖发布。
 - 官方线：`build-sesame-ag.yml` 先合并上游，再强制切到上游原始提交构建，产物 `Sesame-AG-<ver>-<abi>.apk`，Release tag `<ver>-<YYYYMMDD>-<sha8>`，并清理旧版本只保留最近 3 个。
 - 打包配置：`release` 构建类型已开启 R8（`isMinifyEnabled = true`）与资源裁剪（`isShrinkResources = true`），`debug` 两者均为关闭；优化只针对体积，不改功能模块。
-- 两条线共用同一把 release keystore 签名，可同机共存安装。
+- 两条线共用同一把 release keystore 签名；包名相同，**不能同机共存**（互装需先卸载），升级路径见 1.1。
 
 ---
 

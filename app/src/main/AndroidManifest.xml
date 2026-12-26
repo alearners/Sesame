@@ -52,7 +52,7 @@
 
         <!-- for-hide-icon -->
         <activity-alias
-            android:name="${applicationId}.ui.MainActivityAlias"
+            android:name=".ui.MainActivityAlias"
             android:enabled="true"
             android:exported="true"
             android:targetActivity="io.github.aoguai.sesameag.ui.MainActivity">
@@ -107,17 +107,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- 进程守护：失活检测与开机恢复 -->
+        <!-- 进程守护：失活检查闹钟入口；开机 / 时间变更 / 换包恢复统一由 ScheduleReconcileReceiver 负责 -->
         <receiver
             android:name="io.github.aoguai.sesameag.guard.AlipayGuardReceiver"
             android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
+            android:exported="false" />
 
         <!-- 应用内更新：把下载到 files/update 的 APK 以 content:// 形式交给系统安装器 -->
         <provider
