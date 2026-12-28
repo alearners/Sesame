@@ -80,6 +80,22 @@ jobs:
           fi
           rm -rf .github/workflows
           git checkout "${BEFORE_SHA}" -- .github/workflows 2>/dev/null || true
+          if [ ! -f .github/workflows/build-sesame-ag.yml ]; then
+            echo "::error::build-sesame-ag.yml 缺失，本分支丢失了自动出包入口，已中止推送"
+            exit 1
+          fi
+          # 版本更新入口：上游合并删掉独立文件时按约定自动加回，入口被覆盖时中止推送
+          for f in app/src/main/java/io/github/aoguai/sesameag/update/AppUpdater.kt \
+                   app/src/main/java/io/github/aoguai/sesameag/ui/screen/components/VersionUpdateDialog.kt \
+                   app/src/main/res/xml/file_paths.xml; do
+            [ -f "$f" ] || git checkout 2574b4bc -- "$f" 2>/dev/null || true
+          done
+          if [ ! -f app/src/main/java/io/github/aoguai/sesameag/update/AppUpdater.kt ] \
+             || ! grep -q "VersionUpdateDialog(" app/src/main/java/io/github/aoguai/sesameag/ui/screen/content/MoreContent.kt \
+             || ! grep -q "AppUpdater.requestCheck" app/src/main/java/io/github/aoguai/sesameag/ui/MainActivity.kt; then
+            echo "::error::版本更新入口（更多>版本）在合并后缺失，已中止推送"
+            exit 1
+          fi
           git add -A
           git commit -m "Merge upstream/${{ env.UPSTREAM_BRANCH }} [skip ci]" || true
           AFTER_SHA="$(git rev-parse HEAD)"
