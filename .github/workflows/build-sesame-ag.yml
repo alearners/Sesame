@@ -227,33 +227,26 @@ jobs:
       - name: 读取动态版本号（严格从上游Tag获取，失败即终止）
         id: get_version
         run: |
-          VERSION_NAME=""
-          VERSION_CODE=""
+          # 版本身份与 APK 内的 BuildConfig 保持一致：versionName 取 gradle.properties 的 appVersion，
+          # versionCode 取 git rev-list --count HEAD（即 build.gradle.kts 的 gitCommitCount），
+          # 这样 Release 名里的构建号 == 安装包 versionCode，应用内更新才能正确判定新旧。
+          VERSION_NAME=$(grep '^appVersion=' gradle.properties 2>/dev/null | cut -d'=' -f2 | tr -d '[:space:]')
+          VERSION_CODE=$(git rev-list --count HEAD)
 
-          # 核心：从上游官方Tag提取版本，100%对齐上游
-          UPSTREAM_TAGS=$(git ls-remote --tags "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null \
-            | grep -v '\^{}' \
-            | awk -F'refs/tags/' '{print $2}' \
-            | grep -E '^[0-9]+-[0-9]+\.[0-9]+\.[0-9]+$')
-
-          if [ -n "${UPSTREAM_TAGS}" ]; then
-            # 按versionCode数字降序，取最新版本
-            UPSTREAM_LATEST_TAG=$(echo "${UPSTREAM_TAGS}" | sort -t'-' -k1,1nr | head -n1)
-            if [[ "${UPSTREAM_LATEST_TAG}" =~ ^([0-9]+)-([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-              VERSION_CODE="${BASH_REMATCH[1]}"
-              VERSION_NAME="${BASH_REMATCH[2]}"
-            fi
-          fi
-
-          # 兜底：从仓库根目录 gradle.properties 读取（app/ 下不存在该文件）
+          # 兜底：源码缺少 appVersion 时退回上游官方 Tag
           if [ -z "${VERSION_NAME}" ]; then
-            VERSION_NAME=$(grep '^appVersion=' gradle.properties 2>/dev/null | cut -d'=' -f2 | tr -d '[:space:]')
-          fi
+            UPSTREAM_TAGS=$(git ls-remote --tags "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null \
+              | grep -v '\^{}' \
+              | awk -F'refs/tags/' '{print $2}' \
+              | grep -E '^[0-9]+-[0-9]+\.[0-9]+\.[0-9]+$')
 
-          # 交叉校验：源码里的 appVersion 与上游 Tag 的版本名应一致，不一致只警告不终止
-          SOURCE_VERSION=$(grep '^appVersion=' gradle.properties 2>/dev/null | cut -d'=' -f2 | tr -d '[:space:]')
-          if [ -n "${SOURCE_VERSION}" ] && [ "${SOURCE_VERSION}" != "${VERSION_NAME}" ]; then
-            echo "⚠️ 源码 appVersion=${SOURCE_VERSION} 与上游 Tag 版本名=${VERSION_NAME} 不一致，以 Tag 为准"
+            if [ -n "${UPSTREAM_TAGS}" ]; then
+              UPSTREAM_LATEST_TAG=$(echo "${UPSTREAM_TAGS}" | sort -t'-' -k1,1nr | head -n1)
+              if [[ "${UPSTREAM_LATEST_TAG}" =~ ^([0-9]+)-([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                VERSION_CODE="${BASH_REMATCH[1]}"
+                VERSION_NAME="${BASH_REMATCH[2]}"
+              fi
+            fi
           fi
 
           # 强校验：不符合格式直接终止，绝不产出错误版本

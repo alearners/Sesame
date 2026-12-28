@@ -40,7 +40,7 @@ object AppUpdater {
     const val AUTO_CHECK_KEY = "update_auto_check"
     private const val LAST_CHECK_KEY = "update_last_check_at"
     private const val AUTO_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000L
-    private const val RELEASES_API = "https://api.github.com/repos/Sesame-AG/Sesame-AG/releases?per_page=30"
+    private const val RELEASES_API = "https://api.github.com/repos/alearners/Sesame/releases?per_page=30"
     private const val SKIP_TAG_PREFIX = "mods-"
     private const val ASSET_PREFIX = "Sesame-AG-"
     private const val VERSION_PATTERN = "(\\d+\\.\\d+\\.\\d+)"
